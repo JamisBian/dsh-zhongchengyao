@@ -51,7 +51,7 @@ CORE = [
  ('归脾丸','心脑',['心脾两虚','气虚','血虚'],['insomnia','palpitation','fatigue','poor_appetite','dizziness'],['dreamy_sleep','bleeding','short_breath'],['forgetfulness'],['fever','yellow_sputum']),
  ('枣仁安神胶囊','心脑',['血虚','心神不宁'],['insomnia','dreamy_sleep','palpitation','forgetfulness'],['dizziness','fatigue'],['irritability'],['fever']),
  ('安神补脑液','心脑',['肾虚','血虚'],['insomnia','forgetfulness','dizziness','fatigue'],['tinnitus','back_ache'],['dreamy_sleep'],['fever','yellow_sputum']),
- ('逍遥丸','神志',['肝郁脾虚','肝郁','脾虚','气滞'],['hypochondriac','poor_appetite','fatigue','irritability','menstrual'],['dizziness','breast_distention'],['headache'],['fever']),
+ ('逍遥丸','神志',['肝郁脾虚','肝郁','脾虚','气滞','血虚'],['hypochondriac','poor_appetite','fatigue','irritability','menstrual'],['dizziness','breast_distention'],['headache'],['fever']),
  ('加味逍遥丸','神志',['肝郁','肝火','血虚'],['hypochondriac','irritability','bitter_mouth','dry_mouth','menstrual'],['dizziness','insomnia'],['breast_distention'],['cold_limbs','clear_urine']),
  ('柴胡舒肝丸','神志',['肝郁','气滞'],['hypochondriac','distending_pain','chest_oppression','belching'],['poor_appetite','irritability'],['abdominal_fullness'],['cold_pain','clear_urine']),
  ('天麻钩藤颗粒','心脑',['肝阳上亢','肝火','阴虚'],['dizziness','headache','irritability','insomnia'],['face_red','bitter_mouth','palpitation'],['dry_mouth'],['cold_limbs','clear_urine']),
