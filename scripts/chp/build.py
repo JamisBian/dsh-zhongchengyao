@@ -1,6 +1,6 @@
 import json,re,sys,os
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-from kb import derive, domain_of, SYMPTOM_TERMS
+from kb import derive, domain_of, ensure_indicators, SYMPTOM_TERMS
 from core import CORE
 rows=json.load(open(os.environ.get('CHP_OUT','.research/build/entries.json')))
 by_name={}
@@ -25,10 +25,12 @@ for r in rows:
 core_map={c[0]:c for c in CORE}
 for r in rows:
     inds,syn,pat=derive(r)
+    dom=domain_of(r)
+    inds=ensure_indicators(r, inds, syn, dom)
     r['indicators']=inds
     r['syndromes']=syn
     r['patterns']=pat
-    r['domain']=domain_of(r)
+    r['domain']=dom
     c=core_map.get(r['name'])
     if c:
         _,dom,pats,key,sec,other,contra=c

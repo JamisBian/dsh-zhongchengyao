@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { FORMULAS, formulaById, resolveFormula, riskLabel } from '../lib/data/index.js'
 import { ALL_ITEMS, resolveId, resolveIds, labelOf } from '../lib/data/symptoms.js'
 import { normalizeCase, redFlags, readiness, domainsFromChief } from '../lib/engine/case.js'
-import { rankFormulas, confidence, inferPatterns, TUNING } from '../lib/engine/match.js'
+import { rankFormulas, confidence, inferPatterns, scoreFormula, TUNING } from '../lib/engine/match.js'
 import { verify, verdictLabel, formulaText } from '../lib/engine/evidence.js'
 import { buildSheet } from '../lib/engine/prescribe.js'
 
@@ -106,6 +106,44 @@ test('信息不足时不给结论', () => {
   const r = rankFormulas(c)
   const conf = confidence(r)
   assert.equal(conf.confident, false)
+})
+
+test('除 blocked 外全部品种都有方证指标，且非核心也能自动推荐', () => {
+  const active = FORMULAS.filter((f) => f.risk !== 'blocked')
+  assert.equal(active.length, 1440)
+  assert.ok(active.every((f) => f.indicators.length >= 2), active.filter((f) => f.indicators.length < 2).map((f) => f.name).join(','))
+
+  // 二丁颗粒不是核心品种，但方证（热毒疮疡 + 咽喉肿痛 + 目赤）对得上时应能排第一并通过置信门槛
+  const c = normalizeCase({
+    chief: '皮肤问题（瘙痒、湿疹、痤疮、皮疹）',
+    symptoms: ['疮疡/痈疽/疔疮', '目赤/眼红', '咽痛', '发热'],
+    tongue: ['舌红'],
+    pulse: ['数']
+  })
+  c.domains = domainsFromChief(c.chief, c.symptoms)
+  const r = rankFormulas(c, { shortlist: 10 })
+  assert.equal(r[0].formula.name, '二丁颗粒')
+  assert.equal(r[0].formula.core, false)
+  assert.equal(confidence(r).confident, true, confidence(r).reason)
+})
+
+test('全部非 blocked 品种都能进入方证打分', () => {
+  for (const f of FORMULAS.filter((x) => x.risk !== 'blocked')) {
+    const c = normalizeCase({ chief: '方证打分自检', symptoms: f.indicators.map((i) => i.id) })
+    const entry = scoreFormula(c, f)
+    assert.ok(entry !== undefined, `${f.name} 无法打分`)
+    assert.equal(entry.formula.id, f.id)
+    assert.ok(entry.score > 0, `${f.name} 得分为 0`)
+  }
+})
+
+test('指标很少的非核心品种，整套方证命中也能达到门槛', () => {
+  for (const f of FORMULAS.filter((x) => x.risk !== 'blocked' && x.indicators.length <= 2)) {
+    const c = normalizeCase({ chief: '短方证自检', symptoms: f.indicators.map((i) => i.id) })
+    const entry = scoreFormula(c, f)
+    assert.ok(entry !== undefined, `${f.name} 无法打分`)
+    assert.ok(entry.score >= 0.6, `${f.name} 全方证命中仅 ${entry.score}`)
+  }
 })
 
 test('注射剂/含毒性品种不进入自动推荐', () => {

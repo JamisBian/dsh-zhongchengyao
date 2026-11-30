@@ -188,6 +188,42 @@ SYMPTOM_TERMS = {
  'sore_throat_disease':['扁桃体炎','咽喉炎'],
 }
 
+
+# 补充药典中成药适应证的高频表述（2026-11 补）
+SYMPTOM_TERMS.update({
+ 'fatigue': SYMPTOM_TERMS['fatigue'] + ['体弱','四肢无力','面色萎黄','面色苍白','面黄','全身乏力','神疲乏力','倦怠乏力'],
+ 'sore_throat': SYMPTOM_TERMS['sore_throat'] + ['喉痹','乳蛾','咽喉肿痛','咽喉疼痛','喉核红肿'],
+ 'eye_red': SYMPTOM_TERMS['eye_red'] + ['风热火眼','眼睛红肿','眼睛红肿痛痒','眼睑红烂','沙眼','角膜炎','结膜炎','目赤肿痛'],
+ 'eye_dry': SYMPTOM_TERMS['eye_dry'] + ['眼干','目涩','目睛干涩'],
+ 'blurred_vision': SYMPTOM_TERMS['blurred_vision'] + ['视物不清','突然不见','内障目暗','视网膜静脉阻塞','视力下降'],
+ 'tearing': ['流泪','迎风流泪','溢泪'],
+ 'fever': SYMPTOM_TERMS['fever'] + ['瘟疫','流行性感冒','流感','乙型脑炎','热病发烧','新久热','血热'],
+ 'diarrhea': SYMPTOM_TERMS['diarrhea'] + ['痢疾'],
+ 'hypochondriac': SYMPTOM_TERMS['hypochondriac'] + ['肝区疼痛','肝脏肿大','肝炎'],
+ 'jaundice': SYMPTOM_TERMS['jaundice'] + ['黄疸型肝炎'],
+ 'cough': SYMPTOM_TERMS['cough'] + ['肺热咳嗽','顿咳'],
+ 'yellow_sputum': SYMPTOM_TERMS['yellow_sputum'] + ['痰中带脓','脓痰','痰黄稠厚'],
+ 'epigastric_pain': SYMPTOM_TERMS['epigastric_pain'] + ['脘腹疼痛','脘腹冷痛','心胃气痛','肚痛'],
+ 'cold_pain': SYMPTOM_TERMS['cold_pain'] + ['寒凝气滞','脘腹冷痛'],
+ 'joint_pain': SYMPTOM_TERMS['joint_pain'] + ['痹病','风湿骨痛','关节四肢疼痛','筋骨疼痛'],
+ 'sore_limbs': SYMPTOM_TERMS['sore_limbs'] + ['四肢疼痛','肌肉酸麻','四肢酸麻'],
+ 'spasm': SYMPTOM_TERMS['spasm'] + ['筋脉拘挛','拘挛'],
+ 'numbness': SYMPTOM_TERMS['numbness'] + ['肌肉酸麻'],
+ 'urinary_pain': SYMPTOM_TERMS['urinary_pain'] + ['小便热痛','尿道灼热'],
+ 'mouth_ulcer': SYMPTOM_TERMS['mouth_ulcer'] + ['口腔炎症'],
+ 'breast_mass': SYMPTOM_TERMS['breast_mass'] + ['乳岩','乳房肿块'],
+ 'trauma': SYMPTOM_TERMS['trauma'] + ['闪腰岔气','挫伤','创伤'],
+ 'bleeding': SYMPTOM_TERMS['bleeding'] + ['创伤出血'],
+ 'acne': SYMPTOM_TERMS['acne'] + ['粉刺','酒齄'],
+ 'sores': ['疮疡','痈疽','疔疮','无名肿毒','热疖','痈毒','乳痈','肿毒','溃疡','疮口','疮疖'],
+ 'lymph_node': ['瘰疬','淋巴结肿大','皮下结块','颈部肿块'],
+ 'goiter': ['瘿瘤','甲状腺肿大','瘿病'],
+ 'subcutaneous_mass': ['阴疽','皮下肿硬','多发性脓肿','皮下肿块'],
+ 'chilblain': ['冻疮'],
+ 'melasma': ['黄褐斑','酒齄鼻','色斑'],
+ 'pale_complexion': ['面色萎黄','面色苍白','面黄'],
+})
+
 SYNDROME_TERMS = {
  '风寒':['风寒','外感风寒','风寒感冒','风寒束表','风寒袭肺','风寒犯肺','风寒湿痹','风寒阻络'],
  '风热':['风热','外感风热','风热感冒','风热犯肺','风热上攻','风热外束','风热壅盛'],
@@ -569,3 +605,138 @@ def score_case(case, entries):
         rows.append({'entry':e,'score':max(0,raw),'coreRatio':coreRatio,'coverage':coverage,'synRatio':synRatio,'patternCoverage':patternCoverage,'matched':matched,'syn':inter,'contra':contra})
     rows.sort(key=lambda x:-x['score'])
     return rows
+
+# ── 保障所有非 blocked 品种至少 2 条方证指标 ───────────────────
+# 药典里有些品种的【功能与主治】只有病名/功能词，自动抽取可能只剩 0–1 条。
+# 为了让「除 blocked 外全部可参与方证判断」，用功能词、证型、科别做低权重兜底；
+# 这些兜底指标的权重为 1，不会压过药典原文里权重 2–3 的主症。
+
+FUNCTION_FALLBACK = [
+ ('清热解毒', ['fever', 'sore_throat']),
+ ('清热', ['fever']),
+ ('解毒', ['sores']),
+ ('活血', ['stabbing_pain']),
+ ('化瘀', ['stabbing_pain']),
+ ('祛瘀', ['stabbing_pain']),
+ ('补气', ['fatigue']),
+ ('益气', ['fatigue']),
+ ('养血', ['dizziness']),
+ ('补血', ['dizziness']),
+ ('健脾', ['poor_appetite']),
+ ('温中散寒', ['cold_pain', 'epigastric_pain']),
+ ('散寒', ['cold_pain']),
+ ('止咳', ['cough']),
+ ('化痰', ['phlegm_much']),
+ ('祛痰', ['phlegm_much']),
+ ('平喘', ['wheezing']),
+ ('利水', ['edema']),
+ ('消肿', ['edema', 'swelling']),
+ ('通便', ['constipation']),
+ ('止泻', ['diarrhea']),
+ ('安神', ['insomnia']),
+ ('明目', ['blurred_vision']),
+ ('祛风', ['joint_pain']),
+ ('除湿', ['heavy_body']),
+ ('通络', ['numbness']),
+ ('止痛', ['stabbing_pain']),
+ ('止血', ['bleeding']),
+ ('消食', ['food_stagnation']),
+ ('调经', ['menstrual']),
+ ('止带', ['leukorrhea']),
+ ('壮阳', ['impotence', 'back_ache']),
+ ('降脂', ['hyperlipidemia']),
+ ('降压', ['hypertension']),
+ ('降糖', ['diabetes']),
+ ('解痉', ['spasm']),
+ ('抗胆碱', ['spasm', 'abdominal_pain']),
+ ('开窍', ['delirium']),
+ ('通窍', ['nasal']),
+ ('利咽', ['sore_throat']),
+ ('清肝', ['eye_red']),
+ ('平肝', ['dizziness']),
+ ('息风', ['spasm']),
+ ('疏肝', ['hypochondriac']),
+ ('理气', ['distending_pain']),
+ ('行气', ['distending_pain']),
+ ('宽胸', ['chest_oppression']),
+ ('通脉', ['chest_pain']),
+ ('强心', ['palpitation']),
+ ('生津', ['dry_mouth']),
+ ('养阴', ['dry_mouth']),
+ ('滋阴', ['night_sweat']),
+ ('温肾', ['cold_limbs']),
+ ('补肾', ['back_ache']),
+ ('固涩', ['spermatorrhea']),
+ ('止遗', ['spermatorrhea']),
+ ('缩尿', ['frequent_urine']),
+ ('通淋', ['urinary_pain']),
+ ('排石', ['urinary_pain']),
+ ('退黄', ['jaundice']),
+ ('利胆', ['hypochondriac']),
+ ('疮疡', ['sores']),
+ ('瘰疬', ['lymph_node']),
+ ('瘿瘤', ['goiter']),
+]
+
+PATTERN_FALLBACK = {
+ '风寒': ['aversion_cold'], '风热': ['fever'], '暑湿': ['nausea'],
+ '湿热': ['dark_urine'], '湿毒': ['itching'], '热毒': ['sore_throat'],
+ '痰热': ['yellow_sputum'], '痰湿': ['phlegm_much'], '寒湿': ['cold_pain'],
+ '风湿': ['joint_pain'], '血瘀': ['stabbing_pain'], '气滞': ['distending_pain'],
+ '食积': ['food_stagnation'], '气虚': ['fatigue'], '血虚': ['dizziness'],
+ '阴虚': ['night_sweat'], '阳虚': ['cold_limbs'], '气阴两虚': ['fatigue', 'dry_mouth'],
+ '脾虚': ['poor_appetite'], '肾虚': ['back_ache'], '肝郁': ['hypochondriac'],
+ '肝火': ['eye_red'], '心火': ['mouth_ulcer'], '心神不宁': ['insomnia'],
+ '肺热': ['cough'], '肺燥': ['cough_dry'], '胃热': ['epigastric_pain'],
+ '胃寒': ['cold_pain'], '肝郁脾虚': ['hypochondriac', 'poor_appetite'],
+ '心脾两虚': ['insomnia', 'fatigue'], '脾肾两虚': ['poor_appetite', 'back_ache'],
+ '肺肾两虚': ['cough', 'back_ache'], '肝肾阴虚': ['dizziness', 'night_sweat'],
+ '气血两虚': ['fatigue', 'dizziness'], '阴虚火旺': ['hot_palms'],
+ '肝阳上亢': ['dizziness', 'headache'], '痰瘀阻络': ['numbness'],
+ '气虚血瘀': ['fatigue', 'stabbing_pain'], '湿热下注': ['urinary_pain'],
+ '寒湿困脾': ['loose_stool'], '脾胃虚寒': ['cold_pain'], '肾阴亏损': ['night_sweat'],
+ '肾阳不足': ['cold_limbs'], '心肾不交': ['insomnia'], '心火亢盛': ['mouth_ulcer'],
+ '肺胃热盛': ['sore_throat'], '风热犯肺': ['cough'], '风寒袭肺': ['cough'],
+ '痰热壅肺': ['yellow_sputum'], '肝火上炎': ['eye_red'], '肝气郁结': ['hypochondriac'],
+ '宫寒': ['cold_pain', 'dysmenorrhea'], '少阳': ['alternating'],
+ '表里俱实': ['constipation', 'fever'], '肠燥': ['constipation'],
+ '水湿内停': ['edema'], '淋证': ['urinary_pain'], '痹证': ['joint_pain'],
+ '胸痹': ['chest_pain'], '中风': ['stroke'], '眩晕': ['dizziness'],
+ '头痛': ['headache'], '失眠': ['insomnia'], '郁证': ['depression'],
+ '带下': ['leukorrhea'], '月经不调': ['menstrual'], '湿疹': ['eczema'],
+ '痤疮': ['acne'], '银屑病': ['psoriasis'], '鼻炎': ['nasal'],
+ '咽炎': ['sore_throat'], '牙痛': ['toothache'], '口疮': ['mouth_ulcer'],
+ '目疾': ['blurred_vision'], '耳鸣': ['tinnitus'], '咳嗽': ['cough'],
+ '哮喘': ['wheezing'], '胃痛': ['epigastric_pain'], '腹泻': ['diarrhea'],
+ '便秘': ['constipation'], '痔疮': ['hemorrhoid'], '跌打': ['trauma'],
+ '烧烫伤': ['burns'], '疮疡': ['sores'], '肿瘤': ['cancer'],
+}
+
+DOMAIN_FALLBACK = {
+ '呼吸': ['cough', 'fever'], '消化': ['poor_appetite', 'abdominal_fullness'],
+ '心脑': ['palpitation', 'dizziness'], '神志': ['insomnia', 'irritability'],
+ '妇科': ['menstrual', 'dysmenorrhea'], '骨伤': ['joint_pain', 'trauma'],
+ '五官': ['sore_throat', 'blurred_vision'], '皮肤': ['itching', 'rash'],
+ '泌尿': ['urinary_pain', 'frequent_urine'], '儿科': ['fever', 'food_stagnation'],
+ '外科': ['swelling', 'sores'], '其他': ['fatigue', 'poor_appetite'],
+}
+
+def ensure_indicators(entry, indicators, syndromes, domain):
+    """保证非 blocked 品种至少 2 条指标（低权重兜底，不覆盖原有主症）。"""
+    out = [dict(i) for i in indicators]
+    existing = {i['id'] for i in out}
+    def add(sid, weight=1):
+        if sid not in existing:
+            out.append({'id': sid, 'w': weight})
+            existing.add(sid)
+    text = (entry.get('functions') or '') + '。' + (entry.get('indications') or '')
+    for keyword, ids in FUNCTION_FALLBACK:
+        if keyword in text:
+            for sid in ids: add(sid)
+    for tag in syndromes:
+        for sid in PATTERN_FALLBACK.get(tag, []): add(sid)
+    if len(out) < 2:
+        for sid in DOMAIN_FALLBACK.get(domain, DOMAIN_FALLBACK['其他']): add(sid)
+    if len(out) < 2:
+        for sid in ['fatigue', 'poor_appetite']: add(sid)
+    return out[:12]
