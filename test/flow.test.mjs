@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { apply, name, inject } from '../lib/index.js'
+import { BUILTIN_OVERRIDE_PHRASE } from '../lib/tools.js'
 
 function makeHost(answerMap) {
   const registered = new Map()
@@ -237,4 +238,45 @@ test('manual 模式：没有提问界面时返回问题清单', async () => {
   const value = await definition.execute({ stage: 'intake' }, { callId: 'c', signal: new AbortController().signal })
   assert.equal(value.status, 'manual')
   assert.ok(value.questions.length >= 5)
+})
+
+test('医师强制口令：blocked 品种确认对症后可强制给出建议', async () => {
+  const record = {
+    patient: { name: '某', age: 50, sex: '男' },
+    chief: '头晕、关节痛',
+    symptoms: ['dizziness', 'joint_pain'],
+    tongue: ['tongue_pink'],
+    pulse: ['pulse_wiry']
+  }
+
+  // 没有口令：blocked 品种一律拦住
+  const blockedHost = makeHost({ confirm_prescribe: ['确认给出建议'] })
+  apply(blockedHost.ctx, {})
+  const blocked = await run(blockedHost, 'zhongchengyao_prescribe', { case: record, formula: '牛黄清心丸', online: false })
+  assert.equal(blocked.value.status, 'blocked')
+
+  // 内置口令：允许强制给出，建议单与用药警示标注「医师强制开出高风险品种」
+  const forcedHost = makeHost({ confirm_prescribe: ['确认给出建议（医师强制）'] })
+  apply(forcedHost.ctx, {})
+  const forced = await run(forcedHost, 'zhongchengyao_prescribe', {
+    case: record,
+    formula: '牛黄清心丸',
+    clinician_override: BUILTIN_OVERRIDE_PHRASE,
+    online: false
+  })
+  assert.equal(forced.value.status, 'prescribed', forced.value.message)
+  assert.equal(forced.value.basis, 'clinician-override')
+  assert.match(forced.value.markdown, /医师强制/)
+  assert.match(forced.value.markdown, /高风险品种|含朱砂|含雄黄/)
+
+  // 患者取消：不出建议
+  const declineHost = makeHost({ confirm_prescribe: ['暂不给建议'] })
+  apply(declineHost.ctx, {})
+  const declined = await run(declineHost, 'zhongchengyao_prescribe', {
+    case: record,
+    formula: '牛黄清心丸',
+    clinician_override: BUILTIN_OVERRIDE_PHRASE,
+    online: false
+  })
+  assert.equal(declined.value.status, 'declined')
 })
