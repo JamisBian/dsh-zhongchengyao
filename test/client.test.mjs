@@ -91,6 +91,7 @@ test('client bundle 注册全部工具卡片', () => {
     'zhongchengyao_discuss',
     'zhongchengyao_evidence',
     'zhongchengyao_export',
+    'zhongchengyao_followup',
     'zhongchengyao_formula',
     'zhongchengyao_prescribe'
   ])

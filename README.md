@@ -69,7 +69,7 @@
 ln -s ../../../../next/dsh-zhongchengyao ~/.dsh/profiles/desktop/node_modules/dsh-zhongchengyao
 ```
 
-重启 DSH / 重新加载 profile 后，插件会注册 7 个工具和技能 `zhongchengyao`；
+重启 DSH / 重新加载 profile 后，插件会注册 8 个工具和技能 `zhongchengyao`；
 在输入框输入 `/zhongchengyao` 或直接说「我感冒了想买中成药」即可唤起。
 
 ### 2.2 只跑测试/本地检查
@@ -91,8 +91,21 @@ npm test
 | `zhongchengyao_evidence` | 药典原文 + PubMed + 中文期刊（`tcm_lit_search`）三层证据 |
 | `zhongchengyao_formula` | 品种详情：处方投料量、功能主治、用法用量、注意、规格、页码、风险 |
 | `zhongchengyao_prescribe` | 危险信号筛查 → 证据复核 → 患者确认 → 生成用药建议 |
+| `zhongchengyao_followup` | 复诊守方：问清已吃几天/疗效/不适 → 守方 / 减量改服法 / 慎换药 / 停药 |
 | `zhongchengyao_discuss` | 患者质疑时的「守正答辩」：先查禁忌/新信息，该改就改，不该改给药典依据 |
 | `zhongchengyao_export` | 导出 Markdown 病案到 `~/中医病案/<日期>-<患者>.md` |
+
+### 复诊：效不更方
+
+吃了 1–2 天有效、又有点不舒服时，**不要重新辨证换药**，先走 `zhongchengyao_followup`：
+
+| 情形 | 处理 |
+| --- | --- |
+| 有效 + 不适无/轻微 | **守方**：品种与用法用量不变，按药典用法服完疗程（默认 3 天） |
+| 有效 + 不适中等（能忍） | **减量 / 改服法**（饭后、分次、减半量），品种不换、不叠加其他中成药 |
+| 1–2 天无变化 | **守方观察**到疗程满（药力未及），疗程满仍无效才换药 |
+| 疗程满无效 | **换药**前先评估现状（妊娠、肝肾功能、出血、基础病与正在用的西药） |
+| 不适严重 / 可疑过敏 / 症状加重 / 危险信号 | **停药就医**，不用换药掩盖 |
 
 ### 问诊阶段
 

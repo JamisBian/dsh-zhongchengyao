@@ -84,6 +84,7 @@ test('插件导出契约', async () => {
     'zhongchengyao_discuss',
     'zhongchengyao_evidence',
     'zhongchengyao_export',
+    'zhongchengyao_followup',
     'zhongchengyao_formula',
     'zhongchengyao_prescribe'
   ])
