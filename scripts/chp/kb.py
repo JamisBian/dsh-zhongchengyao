@@ -2,6 +2,19 @@
 """中成药方证知识库原型：症状/证型词表、药典条目指标抽取、匹配评分。"""
 import json,re,math
 
+try:
+    from patterns import (
+        PATTERN_ALIASES, PATTERN_PROFILE, SYNDROME_COMPONENTS_EXTRA,
+        SYNDROME_TERMS_EXTRA, FUNCTION_PATTERN_RULES, ENTRY_PATTERN_OVERRIDES,
+        NON_PROFILE_IDS,
+    )
+except Exception:  # 以包方式导入时的兜底
+    from .patterns import (
+        PATTERN_ALIASES, PATTERN_PROFILE, SYNDROME_COMPONENTS_EXTRA,
+        SYNDROME_TERMS_EXTRA, FUNCTION_PATTERN_RULES, ENTRY_PATTERN_OVERRIDES,
+        NON_PROFILE_IDS,
+    )
+
 # ── 症状词表（id → 药典常见表述） ────────────────────────────────
 SYMPTOM_TERMS = {
  # 寒热
@@ -212,7 +225,7 @@ SYMPTOM_TERMS.update({
  'urinary_pain': SYMPTOM_TERMS['urinary_pain'] + ['小便热痛','尿道灼热'],
  'mouth_ulcer': SYMPTOM_TERMS['mouth_ulcer'] + ['口腔炎症'],
  'breast_mass': SYMPTOM_TERMS['breast_mass'] + ['乳岩','乳房肿块'],
- 'trauma': SYMPTOM_TERMS['trauma'] + ['闪腰岔气','挫伤','创伤'],
+ 'trauma': SYMPTOM_TERMS['trauma'] + ['闪腰岔气','挫伤','创伤','跌扑肿痛','跌打肿痛','跌打损伤','跌扑损伤'],
  'bleeding': SYMPTOM_TERMS['bleeding'] + ['创伤出血'],
  'acne': SYMPTOM_TERMS['acne'] + ['粉刺','酒齄'],
  'sores': ['疮疡','痈疽','疔疮','无名肿毒','热疖','痈毒','乳痈','肿毒','溃疡','疮口','疮疖'],
@@ -222,6 +235,19 @@ SYMPTOM_TERMS.update({
  'chilblain': ['冻疮'],
  'melasma': ['黄褐斑','酒齄鼻','色斑'],
  'pale_complexion': ['面色萎黄','面色苍白','面黄'],
+ # 证型画像/问诊选项里用到、但旧词表缺的条目
+ 'prolapse': ['脱肛','子宫脱垂','内脏下垂','脏器下垂'],
+ 'throat_globus': ['咽中异物感','梅核气','咽中如有炙脔'],
+ 'muscle_twitch': ['肌肉跳动','筋惕肉瞤'],
+ 'qi_rush': ['气从少腹上冲','气上冲胸','奔豚'],
+ 'lower_abdomen_throb': ['脐下悸动','脐下悸','脐下跳动'],
+ 'heat_sensation': ['烦热','烘热','一阵阵发热','身热'],
+ 'worse_cold': ['遇冷加重','受凉加重','遇寒加重'],
+ 'worse_heat': ['遇热加重','受热加重'],
+ 'worse_emotion': ['情绪波动时加重','生气后加重','情志不畅加重'],
+ 'worse_fatigue': ['劳累后加重','疲劳加重'],
+ 'worse_food': ['进食后加重','饭后加重'],
+ 'no_fever': ['不发热','体温正常'],
 })
 
 SYNDROME_TERMS = {
@@ -315,6 +341,15 @@ SYNDROME_TERMS = {
  '肝气郁结':['肝气郁结'],
 }
 
+# 合并 patterns.py 里补充的证型词条（气血两亏、心脾不足、肝胃不和等），
+# 否则这些写法抽不到证型，方证只剩几个症状在裸奔。
+for _tag, _terms in SYNDROME_TERMS_EXTRA.items():
+    _merged = list(SYNDROME_TERMS.get(_tag, []))
+    for _t in _terms:
+        if _t not in _merged:
+            _merged.append(_t)
+    SYNDROME_TERMS[_tag] = _merged
+
 # ── 条目指标抽取 ────────────────────────────────────────────────
 TERM_INDEX=[]
 for sid,terms in SYMPTOM_TERMS.items():
@@ -350,6 +385,18 @@ SYNDROME_COMPONENTS = {
  '心火亢盛':['心火'], '肺胃热盛':['肺热','胃热'], '风热犯肺':['风热','肺热'],
  '风寒袭肺':['风寒'], '痰热壅肺':['痰热','肺热'], '肝火上炎':['肝火'], '肝气郁结':['肝郁','气滞'],
 }
+for _tag, _parts in SYNDROME_COMPONENTS_EXTRA.items():
+    _merged = list(SYNDROME_COMPONENTS.get(_tag, []))
+    for _p in _parts:
+        if _p not in _merged:
+            _merged.append(_p)
+    SYNDROME_COMPONENTS[_tag] = _merged
+
+def canonical_pattern(tag):
+    """把「气血两亏」等写法归一为「气血两虚」。"""
+    tag = PATTERN_ALIASES.get(tag, tag)
+    return PATTERN_ALIASES.get(tag, tag)
+
 DISEASE_TAGS = {'消渴','胸痹','中风','眩晕','头痛','失眠','郁证','痹证','淋证','带下','月经不调','湿疹','痤疮','银屑病','鼻炎','咽炎','牙痛','口疮','目疾','耳鸣','咳嗽','哮喘','胃痛','腹泻','便秘','痔疮','跌打','烧烫伤','疮疡','肿瘤'}
 
 def match_terms(text):
@@ -379,37 +426,205 @@ def match_terms(text):
     hits.sort()
     return hits
 
-def derive(entry):
-    text=(entry.get('functions') or '')+'。'+(entry.get('indications') or '')
-    hits=match_terms(text)
-    # 症见之后的内容权重更高
-    zj=text.find('症见')
-    weights={}
-    syndromes=[]
-    # 证型：允许重叠匹配，并把复合证型拆成组成证型
+DISEASE_LIKE = {
+ 'hypertension','diabetes','hyperlipidemia','coronary_heart_disease','stroke',
+ 'rhinitis','pharyngitis','bronchitis','asthma','gastritis','peptic_ulcer',
+ 'enteritis','hemorrhoid_disease','menstrual_disorder','pelvic_inflammation',
+ 'prostatitis','arthritis','cervical_spondylosis','lumbago','osteoporosis',
+ 'psoriasis','cataract','glaucoma','vision_fatigue','cancer',
+}
+
+def expand_pattern_tags(tags):
+    """复合证型 → 自身 + 可参与打分的子证型（去重、保序）。"""
+    out=[]
+    for tag in tags:
+        tag=canonical_pattern(tag)
+        for part in [tag]+SYNDROME_COMPONENTS.get(tag,[]):
+            part=canonical_pattern(part)
+            if part not in out:
+                out.append(part)
+    return out
+
+def extract_pattern_tags(text, with_specific=False):
+    """从功能主治原文抽证型；允许证型词与症状词重叠。
+
+    with_specific=True 时返回 (specific, expanded)：
+      · specific 只含原文直接命中的证型（如「气血两虚」「心脾两虚」）；
+      · expanded 再把复合证型拆成子证型（气虚/血虚/脾虚），供打分匹配。
+    证型画像只用 specific，避免每个气血两虚方都被气虚/血虚的泛症状灌满。
+    """
+    tags=[]
     for tag,terms in SYNDROME_TERMS.items():
         if any(t in text for t in terms):
-            for part in [tag]+SYNDROME_COMPONENTS.get(tag,[]):
-                if part not in syndromes: syndromes.append(part)
+            tags.append(tag)
+    specific=[]
+    for tag in tags:
+        tag=canonical_pattern(tag)
+        if tag not in specific:
+            specific.append(tag)
+    expanded=expand_pattern_tags(tags)
+    return (specific,expanded) if with_specific else expanded
+
+def fallback_patterns(text, with_specific=False):
+    """原文只有功能、没有明确证型时，从功能词反推证型。"""
+    tags=[]
+    for pattern,rules in FUNCTION_PATTERN_RULES:
+        if re.search(pattern,text):
+            for tag in rules:
+                tag=canonical_pattern(tag)
+                if tag not in tags:
+                    tags.append(tag)
+    specific=list(tags)
+    expanded=expand_pattern_tags(tags)
+    return (specific,expanded) if with_specific else expanded
+
+def derive(entry):
+    """抽取一首中成药的功能主治方证指标 + 证型。
+
+    返回 (indicators, syndromes, patterns, specific)：
+      · indicators 只含原文抽到的症状，带 src='text'；
+      · patterns 是全部证型标签（含复合证型拆出的子证型），供打分/匹配；
+      · specific 是原文直接命中的证型，供证型画像使用。
+    证型画像症状由 apply_pattern_profiles() 在第二遍补入。
+    """
+    name=entry.get('name') or ''
+    func=(entry.get('functions') or '').strip()
+    ind=(entry.get('indications') or '').strip()
+    text=func+'。'+ind
+    hits=match_terms(text)
+    # 症见之后的内容权重更高；功能句里的症状权重最低
+    zj=text.find('症见')
+    ind_start=len(func)+1 if func else 0
+    weights={}
     for pos,term,sid in hits:
         if sid.startswith('S:'):
-            tag=sid[2:]
-            for part in [tag]+SYNDROME_COMPONENTS.get(tag,[]):
-                if part not in syndromes: syndromes.append(part)
             continue
-        w=1
-        if zj>=0 and pos>zj: w=2
-        elif pos < max(30,len(text)//3): w=1.5
-        if term in entry.get('name',''): w+=1
-        # 疾病/证候词降权
-        if sid in ('hypertension','diabetes','hyperlipidemia','coronary_heart_disease','stroke','rhinitis','pharyngitis','bronchitis','asthma','gastritis','peptic_ulcer','enteritis','hemorrhoid_disease','menstrual_disorder','pelvic_inflammation','prostatitis','arthritis','cervical_spondylosis','lumbago','osteoporosis','psoriasis','cataract','glaucoma','vision_fatigue'):
-            w=min(w,1)
+        w=1.0
+        if zj>=0 and pos>zj:
+            w=2.0
+        elif pos>=ind_start:
+            w=1.5
+        if term in name:
+            w=min(2.5,w+0.5)
+        if sid in DISEASE_LIKE:
+            w=min(w,1.0)
         weights[sid]=max(weights.get(sid,0),w)
-    # 取权重最高的 10 个，保证至少 3 个
-    ranked=sorted(weights.items(),key=lambda kv:(-kv[1],text.find(kv[0]) if kv[0] in text else 999))
-    indicators=[{'id':k,'w':round(v,1)} for k,v in ranked[:10]]
-    patterns=[x for x in syndromes if x not in DISEASE_TAGS]
-    return indicators,syndromes,patterns
+    ranked=sorted(weights.items(),key=lambda kv:-kv[1])
+    indicators=[{'id':k,'w':round(v,1),'src':'text'} for k,v in ranked[:10]]
+
+    specific,syndromes=extract_pattern_tags(text, with_specific=True)
+    override=ENTRY_PATTERN_OVERRIDES.get(name)
+    if override:
+        # 极少数方名/功能词会误导自动抽取（如姜酊「驱风」并不是风邪证），
+        # 人工指定优先。
+        specific=list(override)
+        syndromes=expand_pattern_tags(specific)
+    elif not [x for x in specific if x not in DISEASE_TAGS]:
+        # 只抽到病名（跌打、肿瘤、月经不调…）不算证型；改用功能词反推。
+        # 三七片「散瘀止血」应落到血瘀，而不是把病名当成证型去拉一串无关症状。
+        fb_specific,fb_syndromes=fallback_patterns(text, with_specific=True)
+        if fb_syndromes:
+            specific,syndromes=fb_specific,fb_syndromes
+    patterns=[x for x in syndromes if x not in DISEASE_TAGS] or list(syndromes)
+    specific=[x for x in specific if x not in DISEASE_TAGS] or list(specific)
+    if not patterns:
+        patterns=['其他']
+    if not specific:
+        specific=list(patterns)
+    return indicators,syndromes,patterns,specific
+
+def apply_pattern_profiles(indicators, patterns, profiles):
+    """把证型画像里的主症/兼症补入 indicators，并返回证型来源的指标 id。
+
+    · key 症权重 2.5，support 权重 1.5；
+    · 原文已有同一症状时只升不降，保留原文权重；
+    · 返回的 pattern_ids 用于审计「每个证型都有对应症状入库」。
+    """
+    out=[dict(i) for i in indicators]
+    by_id={i['id']:i for i in out}
+    pattern_ids=[]
+    def bump(sid,weight):
+        if sid not in SYMPTOM_TERMS:
+            return
+        if sid in by_id:
+            item=by_id[sid]
+            # 原文已有该症状时保留 src（text/core/function），只加 pattern 标记；
+            # 这样运行时能分开「本方原文主治」与「证型画像补入」两套证据。
+            # 即使原文权重已经更高（核心方常见），也要标记它同时被证型画像支持。
+            item['pattern']=True
+            if weight>item.get('w',0):
+                item['w']=weight
+        else:
+            item={'id':sid,'w':weight,'src':'pattern','pattern':True}
+            out.append(item)
+            by_id[sid]=item
+        if sid not in pattern_ids:
+            pattern_ids.append(sid)
+    for tag in patterns:
+        prof=profiles.get(tag) or {}
+        for sid in prof.get('key',[]):
+            bump(sid,2.5)
+        for sid in prof.get('support',[]):
+            bump(sid,1.5)
+    return out,pattern_ids
+
+def build_pattern_profiles(rows):
+    """人工画像优先；没有人工画像的证型，用全库共现统计补一个。
+
+    统计指标：该证型条目里出现的频率 × 相对全库的 lift，取前 3 主症 / 3 兼症。
+    这样即使某个冷门证型只在两三首方里出现，也能自动拥有证型症状，
+    而不是像旧数据那样 patterns=[]、只能拿几个泛症状裸奔。
+    """
+    from collections import Counter, defaultdict
+    n=len(rows)
+    global_counts=Counter()
+    for r in rows:
+        for ind in r.get('baseIndicators') or []:
+            if ind['id'] in NON_PROFILE_IDS:
+                continue
+            global_counts[ind['id']]+=1
+    members=defaultdict(list)
+    for r in rows:
+        for p in set(r.get('specificPatterns') or r.get('patterns') or []):
+            members[p].append(r)
+    stats={}
+    for p,group in members.items():
+        n_p=len(group)
+        if n_p<2:
+            continue
+        counts=Counter()
+        for r in group:
+            for ind in r.get('baseIndicators') or []:
+                if ind['id'] in NON_PROFILE_IDS:
+                    continue
+                counts[ind['id']]+=1
+        scored=[]
+        for sid,count in counts.items():
+            if count/n_p < 0.25:
+                continue
+            lift=((count+0.5)/n_p)/((global_counts[sid]+0.5)/n)
+            scored.append((lift*math.sqrt(count),sid))
+        scored.sort(reverse=True)
+        key=[sid for _,sid in scored[:3]]
+        support=[sid for _,sid in scored[3:6]]
+        if key:
+            stats[p]={'key':key,'support':support}
+    # 人工画像覆盖统计画像；没有统计的证型用人工；两者都没有的，回落到本方原文主症
+    profiles={}
+    for tag,prof in PATTERN_PROFILE.items():
+        profiles[tag]={'key':list(prof.get('key',[])),'support':list(prof.get('support',[]))}
+    for tag,prof in stats.items():
+        profiles.setdefault(tag,prof)
+    for p,group in members.items():
+        if p in profiles:
+            continue
+        own=[]
+        for ind in sorted(group[0].get('baseIndicators') or [],key=lambda i:-i['w']):
+            if ind['id'] not in NON_PROFILE_IDS and ind['id'] not in own:
+                own.append(ind['id'])
+        if own:
+            profiles[p]={'key':own[:3],'support':own[3:6]}
+    return profiles
 
 def infer_syndromes(case):
     pos=set(case.get('symptoms',[])+case.get('tongue',[])+case.get('pulse',[]))
@@ -722,21 +937,25 @@ DOMAIN_FALLBACK = {
 }
 
 def ensure_indicators(entry, indicators, syndromes, domain):
-    """保证非 blocked 品种至少 2 条指标（低权重兜底，不覆盖原有主症）。"""
+    """保证每首方至少有 2 条方证指标；兜底指标权重 1，不压过原文主症。"""
     out = [dict(i) for i in indicators]
     existing = {i['id'] for i in out}
-    def add(sid, weight=1):
-        if sid not in existing:
-            out.append({'id': sid, 'w': weight})
+    def add(sid, weight=1, src='fallback'):
+        if sid not in existing and sid in SYMPTOM_TERMS:
+            out.append({'id': sid, 'w': weight, 'src': src})
             existing.add(sid)
     text = (entry.get('functions') or '') + '。' + (entry.get('indications') or '')
     for keyword, ids in FUNCTION_FALLBACK:
         if keyword in text:
-            for sid in ids: add(sid)
+            for sid in ids:
+                add(sid, 1, 'function')
     for tag in syndromes:
-        for sid in PATTERN_FALLBACK.get(tag, []): add(sid)
+        for sid in PATTERN_FALLBACK.get(tag, []):
+            add(sid, 1, 'pattern-fallback')
     if len(out) < 2:
-        for sid in DOMAIN_FALLBACK.get(domain, DOMAIN_FALLBACK['其他']): add(sid)
+        for sid in DOMAIN_FALLBACK.get(domain, DOMAIN_FALLBACK['其他']):
+            add(sid, 1, 'domain')
     if len(out) < 2:
-        for sid in ['fatigue', 'poor_appetite']: add(sid)
-    return out[:12]
+        for sid in ['fatigue', 'poor_appetite']:
+            add(sid, 1, 'domain')
+    return out

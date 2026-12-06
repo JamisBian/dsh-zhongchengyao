@@ -164,9 +164,28 @@ def main():
             functions,indications=func.split('用于',1)
             functions=functions.strip().rstrip('。；;')
             indications='用于'+indications.strip()
+        elif '主治' in func:
+            # 药典部分条目写作「……。主治……」，没有「用于」二字。
+            # 不能因此把主治证候丢掉，否则该品种只能用功能词兜底，方证会失真。
+            functions,indications=func.split('主治',1)
+            functions=functions.strip().rstrip('。；;')
+            indications='用于'+indications.strip()
+        elif re.search(r'对.{0,40}(所致|具有|患者)',func):
+            # 「……。对毒瘀内结所致肿瘤患者具有……」：把「对……」之后视为主治，
+            # 不要把整段功能重复塞进 indications。
+            functions,indications=func.split('对',1)
+            functions=functions.strip().rstrip('。；;')
+            indications='用于'+indications.strip()
         else:
-            functions=func
-            indications=''
+            # 少数条目只有功能、没有独立主治（如「健胃驱风。」）。
+            # 功能本身也是方证信息，保留到 indications，避免整条空白。
+            functions=func.strip().rstrip('。；;')
+            indications=func.strip()
+        # 极少数条目在「主要」处被网页分段截断，去掉这个残尾，避免把
+        # 「主要」当成功能词参与方证抽取。
+        functions=re.sub(r'[。；;]?\s*主要\s*$','',functions).strip()
+        if functions=='' and indications:
+            functions=indications.replace('用于','',1).strip().rstrip('。')
         usage=sec.get('用法与用量','').strip()
         attention='\n'.join(x for x in [sec.get('注意',''),sec.get('注意事项',''),sec.get('禁忌','')] if x).strip()
         spec=sec.get('规格','').strip()

@@ -9,4 +9,20 @@
 - 抓取脚本：`scripts/fetch-chp.mjs`；
 - 解析/校准/安全分析：`scripts/gen-chp-data.py` 与 `scripts/chp/`。
 
+每条数据至少包含：
+
+- `functions` / `indications`：药典【功能与主治】原文（1607/1607 非空）；
+- `patterns` / `specificPatterns`：证型标签（含复合证型拆出的子证型）；
+- `patternIndicators`：证型画像补入的主症/兼症（心悸、头晕、脘腹冷痛、手足不温等）；
+- `indicators`：方证指标（症状 id + 权重 + `src`：text/core/pattern/function）；
+- `formKey`：同方不同剂型归一键，丸/片/胶囊/颗粒/口服液共用一套方证；
+- `risk` / `riskReasons` / `flags`：安全分级与禁忌提示。
+
+改完数据后必须跑：
+
+```bash
+npm run audit   # 功能主治/证型/证型症状/指标完整性，0 错误才可提交
+npm test        # 引擎与数据回归
+```
+
 抓取缓存（约 13 MB，1607 条原始 HTML）默认写入 `.research/chp-raw/`，不提交到仓库。

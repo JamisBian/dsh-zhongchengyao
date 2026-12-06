@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhongchengyao",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "中医中成药问诊插件：以选项列表问诊 →《中国药典》2020年版一部适应证辨证 → 药典原文、PubMed 与中文期刊（dsh-tcm-lit）证据核查 → 确认后给出用药建议，并内置安全核对与「守正答辩」。",
   "keywords": [
     "deepseek",
@@ -56,6 +56,8 @@
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "audit": "node scripts/audit-data.mjs",
+    "data": "python3 scripts/gen-chp-data.py"
   }
 }

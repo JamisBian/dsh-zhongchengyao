@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 
 import { apply, name, inject } from '../lib/index.js'
 import { BUILTIN_OVERRIDE_PHRASE } from '../lib/tools.js'
+import { normalizeCase, domainsFromChief } from '../lib/engine/case.js'
+import { rankFormulas } from '../lib/engine/match.js'
 
 function makeHost(answerMap) {
   const registered = new Map()
@@ -279,4 +281,49 @@ test('医师强制口令：blocked 品种确认对症后可强制给出建议', 
     online: false
   })
   assert.equal(declined.value.status, 'declined')
+})
+
+test('问诊阶段不重复：已完成的阶段再次调用会跳过', async () => {
+  const host = makeHost({ ...intakeAnswers })
+  apply(host.ctx)
+  const first = await run(host, 'zhongchengyao_consult', { stage: 'intake' })
+  assert.equal(first.value.status, 'ok')
+  assert.deepEqual(first.value.case.completedStages, ['intake'])
+  const askedCount = host.asked.length
+
+  const again = await run(host, 'zhongchengyao_consult', { stage: 'intake', case: first.value.case })
+  assert.equal(again.value.status, 'ok')
+  assert.equal(again.value.skipped, true)
+  assert.equal(host.asked.length, askedCount, '跳过时不应再次弹问诊卡片')
+  assert.match(again.value.message, /不再重复同一套问题/)
+
+  const repeat = await run(host, 'zhongchengyao_consult', { stage: 'intake', case: first.value.case, repeat: true })
+  assert.equal(repeat.value.status, 'ok')
+  assert.notEqual(repeat.value.skipped, true)
+  assert.equal(host.asked.length, askedCount + 1)
+})
+
+test('问尽后直接双候选，不再返回同一批鉴别问题', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '感冒发热、咳嗽咽痛',
+    symptoms: ['恶寒怕冷', '发热', '无汗', '头痛', '周身疼痛', '流清涕', '咳嗽', '痰白清稀'],
+    tongue: ['舌淡白', '苔薄白'],
+    pulse: ['浮', '紧']
+  })
+  c.domains = domainsFromChief(c.chief, c.symptoms)
+  const ranking = rankFormulas(c, { shortlist: 8 })
+  const asked = new Set()
+  for (const entry of ranking.slice(0, 4)) {
+    for (const ind of entry.formula.indicators) asked.add(ind.id)
+  }
+  c.asked = [...asked]
+  c.diffRounds = 4
+
+  const diff = await run(host, 'zhongchengyao_differentiate', { case: c })
+  assert.equal(diff.value.status, 'decided', diff.value.message)
+  assert.ok(diff.value.tie, '问尽后应进入双候选')
+  assert.equal(host.asked.length, 0, '不应再弹鉴别问题')
+  assert.equal(diff.value.questions, undefined)
 })

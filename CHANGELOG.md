@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+- fix(data): **1607 首中成药的功能主治、证型、证型症状全部入库**。旧数据有 343 首
+  `patterns=[]`、6 首【功能与主治】被抽成空，证型相关的症状（心悸、头晕、面色萎黄、
+  脘腹冷痛、手足不温等）没有进入指标，导致「人参养荣丸与理中丸反复问同一套问题仍分不开」。
+  现在审计门槛为：每首必须有非空 `functions`/`indications`/`patterns`/`specificPatterns`/
+  `patternIndicators`，且至少 2 条方证指标、至少 1 条来自功能主治原文、至少 1 条来自证型画像。
+- feat(data): 新增 `scripts/chp/patterns.py` 证型知识层：95 个证型画像（主症/兼症）、
+  证型别名归一、复合证型拆解、功能词兜底；冷门证型用全库共现统计补画像，保证
+  「每个证型都有对应症状」。新增 `patternIndicators` 字段，明确哪些症状来自证型画像。
+- feat(data): 同一首方不同剂型（丸/片/胶囊/颗粒/口服液…）合并为同一 `formKey`，
+  共用一套方证；排序时同方剂型只保留一个代表，避免「六味地黄胶囊比六味地黄丸更像六味地黄」。
+- fix(engine): 主症层不再「按数组顺序取前 3 个」——多个症状同权重时理中丸会取到
+  「胸满」而丢掉「脘腹冷痛」。改为取最高权重档全部主症一起算。
+- fix(engine): 原文指标与证型画像指标分开评分（`coverage` vs `profileRatio`）；
+  新增症状 IDF 辨识度加权；新增数据完整度小额权重；核心品种仍不额外加分。
+- fix(engine): 鉴别问题改为「对比度」算法，只问能区分首选/次选的症状；近义症状
+  （流清涕≈鼻塞流涕）不重复问；问尽仍分不开时按双候选处理，不再循环同一批问题。
+- feat(tool): `diffRounds` 记入病历，跨多次调用累计追问轮次；追问卡片会写明
+  「为了区分 A 和 B」。`zhongchengyao_consult` 新增 `completedStages`：已完成的问诊阶段
+  再次调用会跳过（传 `repeat: true` 才重问），避免反复问同一套问诊。
+- feat(audit): 新增 `npm run audit`（`scripts/audit-data.mjs`），把数据完整性变成可执行门槛；
+  新增 `test/data-completeness.test.mjs` 回归测试（含人参养荣丸/理中丸双向拉开分数、
+  只问区分点、问尽不循环）。全量 64 项测试通过。
+
+
 ## 0.3.0
 
 - feat: **医师口令内置**：口令随插件发布（`lib/tools.js` 的 `BUILTIN_OVERRIDE_PHRASE`），任何电脑生效；部署方另配的 `overridePhrase` 同样有效，两者都接受。
