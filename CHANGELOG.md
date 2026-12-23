@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.6.0
+
+本轮参考 `dsh-zhongzhong` 在 `dsh-zhongchengyao` 上线后的调整，只迁移与中成药接诊相关、可复用的部分：
+
+- feat(followup): **复诊先核对是否按方服用**。`zhongchengyao_followup` 新增 `fu_usage` 问题与
+  `adherence` / `usage` 参数；未按说明或说不清时先纠正用法、暂不换药（`status=usage`），不把
+  不良反应或疗效不佳直接归因于品种不对证。复诊里已采集的副作用表现会映射成症状并入病历。
+- feat(revisit): **严重不良反应停药后开启下一轮问诊**。严重不良反应分支返回 `reconsult=true`、
+  `next_stage="revisit"`；`zhongchengyao_consult` 新增 `stage="revisit"`，沿用旧病历，只补问
+  原有症状是否加重（`rv_worse`）、有无新不适（`rv_new`）、哪些指标有变化（`rv_signs`）；
+  只有「有变化」的指标才重新采集，舌象/脉象按新值替换而不是新旧叠加。复诊问题记入
+  `askedQuestions`，再次进入不重复。
+- feat(prefill): 支持 `/zhongchengyao` 后附 JSON 预填病历。新增 `seedAskedQuestions` 与
+  `pendingQuestionsFor`，按病历已填字段、`asked` 选项、`askedQuestions` 题目跳过已采集内容；
+  整张卡没有可问项时直接跳过。该能力也保留 `repeat:true` 的显式重问。
+- feat(final_data): 所有带 `case` 入参的工具返回附 `final_data`（完整归一化病历，含 bagang /
+  organs / syndromes / syndrome / askedQuestions / worsened 等内部状态），并在模型可见输出末尾
+  追加「最终数据（输入格式）」JSON 代码块，供外部采集系统回传与下一轮复现。
+- feat(age): 年龄改为**直接填写周岁**（`parseAge` 支持 `43`、`43岁`、`四十三`、`十八周岁`，
+  超出 1–120 不采纳），旧年龄段答案仍兼容用于旧会话/红旗判断。
+- fix(discuss): 与首选分差 <4% 的并列首选不再被误判为「应换药」，避免双候选里的另一首被患者
+  质疑时错误改判。
+- test: 新增年龄、复诊用法、严重不良反应转下一轮、JSON 预填补问、final_data、并列首选质疑等
+  回归测试；全量 91 项通过。
+
+未迁移的项目：`dsh-zhongzhong` 的方后加减/原书方论全文/方族 boost/张锡纯方剂量体系等，
+这些依赖其专用方剂数据，不适用于中成药药典方。
+
+## 0.5.0
+
+- feat(flow): **问诊顺序改为「八纲 → 五脏六腑（含三焦）→ 具体证型」**。`zhongchengyao_consult` 的阶段变为
+  `intake → bagang → zangfu → zangfu2 → signs → special`；八纲未完成时，`zangfu` 返回 `need_stage`；
+  脏腑定位未完成时，`zangfu2` 返回 `need_stage`。脏腑选项覆盖心、肝、脾、肺、肾、胆、胃、小肠、
+  大肠、膀胱、三焦，并支持「全身 / 说不清」走全身证型。
+- feat(syndrome): 新增 `lib/data/syndromes.js`（76 个具体证型）与 `lib/engine/syndrome.js`：
+  每个证型带八纲归类、脏腑归属、主症/兼症、药典方证标签（`formulaPatterns`）与经典方剂回退。
+  `zhongchengyao_differentiate` 先定证型、再检索中成药；证型未定时只返回证型问题，不找药。
+- feat(match): `rankFormulas` 在病历已有 `syndrome` 时只保留药典方证标签对应的品种；
+  `formulaMatchesSyndrome` 做证型—方证标签匹配；`zhongchengyao_evidence` 在证型对应时把
+  「具体证型与药典方证标签相符」作为支持依据。
+- feat(classic): **无对应中成药时回退经典方剂**。新增 `zhongchengyao_classic` 和
+  `lib/data/classic-formulas.js`（43 首经典方，现代常用成人量）；`differentiate` 无品种时返回
+  `status:"classic"`，经典方工具做红旗/妊娠/基础病/合并用药核对、患者确认后生成汤剂处方参考。
+  经典方在妊娠期一律拦截，且明确标注「非中成药、非药典制剂」，不得冒充药典依据。
+- feat(safety): `zhongchengyao_prescribe` 在病历已有具体证型时拒绝不对证的品种；对应证型无中成药时
+  返回经典方回退。病案导出支持经典方剂。复诊仍按中成药「效不更方」处理；经典方不套用中成药减量规则。
+- docs/ui: 提示词、技能描述、README、客户端卡片加入八纲/脏腑阶段与经典方剂回退；
+  客户端新增 `zhongchengyao_classic` 卡片。测试覆盖八纲—脏腑—证型—中成药/经典方全链路。
+
 ## 0.4.0
 
 - fix(data): **1607 首中成药的功能主治、证型、证型症状全部入库**。旧数据有 343 首

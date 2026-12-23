@@ -92,7 +92,8 @@ test('其余工具主路径：返回值均为无损 JSON', async () => {
     ['zhongchengyao_differentiate', { case: c }],
     ['zhongchengyao_evidence', { case: c, formula: '逍遥丸', online: false }],
     ['zhongchengyao_prescribe', { case: c, formula: '牛黄解毒片', online: false }],
-    ['zhongchengyao_discuss', { case: c, formula: '逍遥丸', objection: '我觉得不对，应该是六味地黄丸证', online: false }]
+    ['zhongchengyao_discuss', { case: c, formula: '逍遥丸', objection: '我觉得不对，应该是六味地黄丸证', online: false }],
+    ['zhongchengyao_classic', { case: normalizeCase({ chief: '心悸', symptoms: ['palpitation', 'chill_body'], syndrome: '心阳虚' }), formula: '桂枝甘草汤' }]
   ]
   for (const [toolName, args] of plan) {
     const value = await run(makeHost(), toolName, args)

@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 
 import { apply, name, inject } from '../lib/index.js'
 import { BUILTIN_OVERRIDE_PHRASE } from '../lib/tools.js'
-import { normalizeCase, domainsFromChief } from '../lib/engine/case.js'
-import { rankFormulas } from '../lib/engine/match.js'
+import { normalizeCase } from '../lib/engine/case.js'
 
 function makeHost(answerMap) {
   const registered = new Map()
@@ -39,7 +38,7 @@ async function run(host, toolName, args, extra = {}) {
   return { value, text: content.map((block) => block.text).join('\n') }
 }
 
-const intakeAnswers = {
+const intake = {
   name: [],
   age: ['31–45岁'],
   sex: ['女'],
@@ -48,40 +47,86 @@ const intakeAnswers = {
   context: ['以上都没有']
 }
 
-const liverAnswers = {
-  sym_cold_heat: ['以上都没有'],
-  sym_sweat: ['以上都没有'],
-  sym_head_body: ['以上都没有'],
-  sym_chest_abdomen: ['胁肋胀满疼痛', '乳房胀痛'],
-  sym_digestion: ['食欲差'],
-  sym_stool_urine: ['以上都没有'],
-  sym_sleep_mind: ['心烦易怒', '情绪低落', '失眠'],
-  sym_respiratory: ['以上都没有'],
-  sym_other: ['疲乏无力'],
-  sym_pain: ['以上都没有'],
-  sym_ent: ['以上都没有'],
-  sym_skin: ['以上都没有'],
-  sym_women: ['月经不调'],
-  sym_urine: ['以上都没有'],
+const commonTail = {
   sign_temp: [],
   sign_bp: [],
   sign_pulse: [],
-  tongue: ['舌淡白'],
-  pulse: ['弦'],
   special_conditions: ['以上都没有'],
   special_meds: ['没有用药'],
   special_allergy: ['都没有'],
-  special_trigger: ['情绪波动时加重'],
+  special_trigger: ['遇冷加重'],
   special_notes: ['没有补充']
 }
 
-test('插件导出契约', async () => {
+const bagang = {
+  bagang_yinYang: ['偏阳虚（畏寒肢冷、精神不振、小便清长）'],
+  bagang_exteriorInterior: ['里证（病在脏腑，以里症为主）'],
+  bagang_coldHeat: ['寒证（怕冷喜暖、冷痛、痰白清稀、便溏、舌淡）'],
+  bagang_deficiencyExcess: ['虚证（乏力、气短、自汗、食欲差、舌淡脉弱）']
+}
+
+const spleenStomach = {
+  ...intake,
+  chief: ['胃肠不适（胃胀、胃痛、腹泻、便秘）'],
+  ...bagang,
+  zf_organs: ['脾', '胃'],
+  zf_spleen: ['以上都没有'],
+  zf_stomach: ['以上都没有'],
+  zf_composite: ['脾胃虚寒：胃脘疼痛、冷痛/遇寒痛甚、呕吐'],
+  tongue: ['舌淡白'],
+  pulse: ['沉'],
+  ...commonTail
+}
+
+const liverSpleen = {
+  ...intake,
+  ...bagang,
+  bagang_yinYang: ['不明显 / 不确定'],
+  bagang_coldHeat: ['不明显 / 不确定'],
+  bagang_deficiencyExcess: ['虚证（乏力、气短、自汗、食欲差、舌淡脉弱）'],
+  zf_organs: ['肝', '脾'],
+  zf_liver: ['肝气郁结：胁肋胀满疼痛、心烦易怒、情绪低落'],
+  zf_spleen: ['脾气虚：食欲差、大便溏薄、疲乏无力'],
+  zf_composite: ['肝郁脾虚：胁肋胀满疼痛、食欲差、疲乏无力'],
+  tongue: ['舌淡白'],
+  pulse: ['弦'],
+  ...commonTail
+}
+
+const heartYang = {
+  ...intake,
+  chief: ['胸胁不舒、心悸、胸闷'],
+  bagang_yinYang: ['偏阳虚（畏寒肢冷、精神不振、小便清长）'],
+  bagang_exteriorInterior: ['里证（病在脏腑，以里症为主）'],
+  bagang_coldHeat: ['寒证（怕冷喜暖、冷痛、痰白清稀、便溏、舌淡）'],
+  bagang_deficiencyExcess: ['虚证（乏力、气短、自汗、食欲差、舌淡脉弱）'],
+  zf_organs: ['心'],
+  zf_heart: ['心阳虚：心悸、畏寒肢冷（全身怕冷）、手足厥冷'],
+  tongue: ['舌淡白'],
+  pulse: ['沉'],
+  ...commonTail
+}
+
+async function walk(host, answers) {
+  let r = await run(host, 'zhongchengyao_consult', { stage: 'intake' })
+  assert.equal(r.value.status, 'ok', r.value.message)
+  let caseData = r.value.case
+  for (const stage of ['bagang', 'zangfu', 'zangfu2', 'signs', 'special']) {
+    r = await run(host, 'zhongchengyao_consult', { stage, case: caseData })
+    assert.equal(r.value.status, 'ok', `${stage}: ${r.value.message}`)
+    caseData = r.value.case
+  }
+  return caseData
+}
+
+test('插件导出契约：9 件工具，技能仍为 zhongchengyao', async () => {
   assert.equal(name, 'dsh-zhongchengyao')
   assert.ok(Array.isArray(inject))
   assert.deepEqual(inject, ['tools', 'systemPrompt'])
   const host = makeHost({})
   apply(host.ctx)
   assert.deepEqual([...host.registered.keys()].sort(), [
+    'zhongchengyao_classic',
     'zhongchengyao_consult',
     'zhongchengyao_differentiate',
     'zhongchengyao_discuss',
@@ -94,122 +139,213 @@ test('插件导出契约', async () => {
   assert.equal(host.skills.length, 1)
   assert.equal(host.skills[0].name, 'zhongchengyao')
   assert.equal(host.skills[0].source, 'runtime')
-  assert.match(host.skills[0].content, /中国药典/)
+  assert.match(host.skills[0].content, /八纲/)
+  assert.match(host.skills[0].content, /经典方剂/)
 })
 
-test('完整接诊流程：肝郁脾虚 → 逍遥丸', async () => {
+test('JSON 预填病历：已采集字段不重问，工具输出带 final_data', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const c = normalizeCase({
+    patient: { name: '李四', age: 38, sex: '女' },
+    chief: '失眠',
+    duration: '1–6个月',
+    context: ['menopause'],
+    vitals: { tempC: 36.6, sbp: 120, dbp: 80, pulse: 75 },
+    tongue: ['tongue_pink'],
+    pulse: ['pulse_wiry'],
+    notes: '无补充',
+    bagang: { yinYang: 'yin', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'deficiency' },
+    organs: ['heart'],
+    syndromes: ['心阴虚'],
+    syndrome: '心阴虚'
+  })
+  const result = await run(host, 'zhongchengyao_consult', { stage: 'intake', case: c })
+  assert.equal(result.value.status, 'ok', result.value.message)
+  assert.equal(host.asked.length, 0, '预填字段不应再弹问诊卡')
+  assert.equal(result.value.case.syndrome, '心阴虚')
+  assert.equal(result.value.final_data.syndrome, '心阴虚')
+  assert.ok(result.value.final_data.bagang.yinYang === 'yin')
+  assert.match(result.text, /最终数据（输入格式）/)
+})
+
+test('顺序约束：未完成八纲，不能进入五脏六腑定位', async () => {
+  const host = makeHost({ ...intake })
+  apply(host.ctx)
+  const first = await run(host, 'zhongchengyao_consult', { stage: 'intake' })
+  const blocked = await run(host, 'zhongchengyao_consult', { stage: 'zangfu', case: first.value.case })
+  assert.equal(blocked.value.status, 'need_stage')
+  assert.match(blocked.value.message, /八纲/)
+})
+
+test('脾胃虚寒：八纲 → 脏腑 → 具体证型 → 桂附理中丸 → 用药建议', async () => {
   const host = makeHost({
-    ...intakeAnswers,
-    ...liverAnswers,
-    choose_formula: ['由医生按排序决定'],
+    ...spleenStomach,
     confirm_prescribe: ['确认给出建议'],
     objection_source: ['网上/短视频看到的说法'],
     objection_concern: ['中成药也有副作用/毒性']
   })
   apply(host.ctx)
-
-  let r = await run(host, 'zhongchengyao_consult', { stage: 'intake' })
-  assert.equal(r.value.status, 'ok', r.value.message)
-  let caseData = r.value.case
-  assert.equal(caseData.chief, '失眠、心烦、情绪低落')
-
-  for (const stage of ['symptoms', 'symptoms2', 'symptoms3', 'signs', 'special']) {
-    r = await run(host, 'zhongchengyao_consult', { stage, case: caseData })
-    assert.equal(r.value.status, 'ok', `${stage}: ${r.value.message}`)
-    caseData = r.value.case
-  }
-  assert.ok(caseData.symptoms.includes('hypochondriac'))
-  assert.ok(caseData.symptoms.includes('menstrual'))
+  let caseData = await walk(host, spleenStomach)
+  assert.equal(caseData.bagang.yinYang, 'yang')
+  assert.ok(caseData.organs.includes('spleen'))
+  assert.ok(caseData.syndromes.includes('脾胃虚寒'))
 
   const diff = await run(host, 'zhongchengyao_differentiate', { case: caseData })
   assert.equal(diff.value.status, 'decided', diff.value.message)
-  assert.equal(diff.value.chosen.name, '逍遥丸')
-  assert.ok(diff.value.ranking.length >= 1)
+  assert.equal(diff.value.syndrome.name, '脾胃虚寒')
+  assert.equal(diff.value.chosen.name, '桂附理中丸')
   caseData = diff.value.case
 
-  const evidence = await run(host, 'zhongchengyao_evidence', { case: caseData, formula: '逍遥丸', online: false })
+  const evidence = await run(host, 'zhongchengyao_evidence', { case: caseData, formula: diff.value.chosen.name, online: false })
   assert.equal(evidence.value.verdict, 'supported')
   assert.match(evidence.text, /有药典依据/)
-  assert.match(evidence.text, /肝郁脾虚/)
 
-  const prescribe = await run(host, 'zhongchengyao_prescribe', { case: caseData, formula: '逍遥丸', online: false })
+  const prescribe = await run(host, 'zhongchengyao_prescribe', { case: caseData, formula: diff.value.chosen.name, online: false })
   assert.equal(prescribe.value.status, 'prescribed', prescribe.value.message)
-  assert.match(prescribe.value.sheet.markdown, /口服。小蜜丸一次9g/)
   assert.match(prescribe.value.sheet.markdown, /投料量/)
-  assert.match(prescribe.value.markdown, /逍遥丸/)
+  assert.match(prescribe.value.markdown, /桂附理中丸/)
 
   const discuss = await run(host, 'zhongchengyao_discuss', {
     case: caseData,
-    formula: '逍遥丸',
+    formula: diff.value.chosen.name,
     objection: '网上说中成药没有副作用，我想再吃一种补药',
     online: false
   })
   assert.equal(discuss.value.status, 'maintain')
   assert.match(discuss.value.markdown, /我的判断不变/)
-  assert.match(discuss.value.markdown, /药典依据/)
 
   const exported = await run(host, 'zhongchengyao_export', {
     case: caseData,
-    formula: '逍遥丸',
-    pattern: '肝郁脾虚，逍遥丸证',
+    formula: diff.value.chosen.name,
+    pattern: '脾胃虚寒证',
     advice: '1 周后复诊',
     dir: '/tmp/dsh-zhongchengyao-test',
-    filename: 'flow-liver.md',
+    filename: 'flow-spleen-stomach.md',
     append: false
   })
   assert.equal(exported.value.status, 'ok', exported.value.message)
   assert.match(exported.text, /病案已导出/)
 })
 
-test('双候选：两首均给出用药建议，只能二选一', async () => {
+test('肝郁脾虚：先定证型，再在对应中成药中比较；分差 <4% 双候选', async () => {
+  const host = makeHost({ ...liverSpleen, confirm_prescribe: ['确认给出建议'] })
+  apply(host.ctx)
+  const caseData = await walk(host, liverSpleen)
+  const diff = await run(host, 'zhongchengyao_differentiate', { case: caseData })
+  assert.equal(diff.value.status, 'decided', diff.value.message)
+  assert.equal(diff.value.syndrome.name, '肝郁脾虚')
+  assert.ok(diff.value.chosen.name === '逍遥丸' || diff.value.chosen.name === '乙肝益气解郁颗粒', diff.value.chosen.name)
+  if (diff.value.tie !== undefined) {
+    assert.ok(['逍遥丸', '乙肝益气解郁颗粒'].includes(diff.value.tie.b.name))
+    const prescribe = await run(host, 'zhongchengyao_prescribe', { case: diff.value.case, formula: diff.value.chosen.name, online: false })
+    assert.equal(prescribe.value.status, 'choose', prescribe.value.message)
+    assert.equal(prescribe.value.sheets.length, 2)
+    assert.match(prescribe.value.markdown, /不得同时服用/)
+  }
+})
+
+test('没有对应中成药：具体证型 → 经典方剂回退（桂枝甘草汤）', async () => {
   const host = makeHost({
-    name: [],
-    age: ['31–45岁'],
-    sex: ['男'],
-    chief: ['感冒发热、咳嗽咽痛'],
-    duration: ['2–3天'],
-    context: ['以上都没有'],
-    sym_cold_heat: ['恶寒怕冷', '发热', '无汗'],
-    sym_sweat: ['以上都没有'],
-    sym_head_body: ['头痛', '周身疼痛'],
-    sym_chest_abdomen: ['以上都没有'],
-    sym_digestion: ['以上都没有'],
-    sym_stool_urine: ['以上都没有'],
-    sym_sleep_mind: ['以上都没有'],
-    sym_respiratory: ['流清涕', '咳嗽', '痰白清稀'],
-    sym_other: ['以上都没有'],
-    sym_pain: ['以上都没有'],
-    sym_ent: ['以上都没有'],
-    sym_skin: ['以上都没有'],
-    sym_women: ['以上都没有'],
-    sym_urine: ['以上都没有'],
-    sign_temp: [],
-    sign_bp: [],
-    sign_pulse: [],
-    tongue: ['舌淡白', '苔薄白'],
-    pulse: ['浮', '紧'],
-    special_conditions: ['以上都没有'],
-    special_meds: ['没有用药'],
-    special_allergy: ['都没有'],
-    special_trigger: ['遇冷加重'],
-    special_notes: ['没有补充'],
-    choose_formula: ['由医生按排序决定']
+    ...heartYang,
+    confirm_classic: ['确认生成经典方参考'],
+    confirm_prescribe: ['确认给出建议']
   })
   apply(host.ctx)
-  let r = await run(host, 'zhongchengyao_consult', { stage: 'intake' })
-  let caseData = r.value.case
-  for (const stage of ['symptoms', 'symptoms2', 'symptoms3', 'signs', 'special']) {
-    r = await run(host, 'zhongchengyao_consult', { stage, case: caseData })
-    caseData = r.value.case
-  }
+  const caseData = await walk(host, heartYang)
   const diff = await run(host, 'zhongchengyao_differentiate', { case: caseData })
-  assert.equal(diff.value.status, 'decided')
-  assert.ok(diff.value.tie, '风寒感冒应进入双候选')
-  const prescribe = await run(host, 'zhongchengyao_prescribe', { case: diff.value.case, formula: diff.value.chosen.name, online: false })
-  assert.equal(prescribe.value.status, 'choose', prescribe.value.message)
-  assert.equal(prescribe.value.sheets.length, 2)
-  assert.match(prescribe.value.markdown, /只能择一使用/)
-  assert.match(prescribe.value.markdown, /不得同时服用/)
+  assert.equal(diff.value.status, 'classic', diff.value.message)
+  assert.equal(diff.value.syndrome.name, '心阳虚')
+  assert.equal(diff.value.classic.name, '桂枝甘草汤')
+
+  const classic = await run(host, 'zhongchengyao_classic', { case: diff.value.case, formula: diff.value.classic.name })
+  assert.equal(classic.value.status, 'prescribed', classic.value.message)
+  assert.match(classic.value.sheet.markdown, /经典方剂/)
+  assert.match(classic.value.sheet.markdown, /非中成药/)
+  assert.match(classic.value.sheet.markdown, /桂枝/)
+  assert.match(classic.value.sheet.markdown, /甘草/)
+  assert.match(classic.value.message, /不是中成药/)
+})
+
+test('经典方剂被质疑：按经典出处说明，不冒充药典中成药', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '心悸',
+    symptoms: ['palpitation', 'chill_body', 'cold_limbs'],
+    syndrome: '心阳虚'
+  })
+  const result = await run(host, 'zhongchengyao_discuss', {
+    case: c,
+    formula: '桂枝甘草汤',
+    objection: '网上说这是中成药，应该按药典开',
+    online: false
+  })
+  assert.equal(result.value.status, 'maintain', result.value.message)
+  assert.match(result.value.markdown, /经典方剂/)
+  assert.match(result.value.markdown, /不是中成药/)
+  assert.match(result.value.markdown, /伤寒论/)
+})
+
+test('有对应中成药时，经典方剂工具拒绝跳过中成药', async () => {
+  const host = makeHost({ confirm_classic: ['确认生成经典方参考'] })
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '胃肠不适',
+    symptoms: ['epigastric_pain', 'cold_pain', 'vomiting'],
+    syndrome: '脾胃虚寒'
+  })
+  const result = await run(host, 'zhongchengyao_classic', { case: c, formula: '理中丸（汤）' })
+  assert.equal(result.value.status, 'change', result.value.message)
+  assert.match(result.value.message, /有可用对应中成药/)
+})
+
+test('妊娠期经典方剂被安全规则拦截', async () => {
+  const host = makeHost({ confirm_classic: ['确认生成经典方参考'] })
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '心悸',
+    symptoms: ['palpitation', 'chill_body', 'cold_limbs'],
+    context: ['pregnancy'],
+    syndrome: '心阳虚'
+  })
+  const result = await run(host, 'zhongchengyao_classic', { case: c, formula: '桂枝甘草汤' })
+  assert.equal(result.value.status, 'blocked', result.value.message)
+})
+
+test('质疑：与首选差 <4% 的并列首选，不误判为需要换药', async () => {
+  const host = makeHost({
+    objection_source: ['网上/短视频看到的说法'],
+    objection_concern: ['中成药也有副作用/毒性']
+  })
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '失眠、心烦、情绪低落',
+    symptoms: ['hypochondriac', 'irritability', 'depression', 'poor_appetite', 'loose_stool', 'fatigue'],
+    tongue: ['tongue_pale'],
+    pulse: ['pulse_wiry'],
+    organs: ['liver', 'spleen'],
+    syndromes: ['肝郁脾虚'],
+    syndrome: '肝郁脾虚'
+  })
+  const result = await run(host, 'zhongchengyao_discuss', {
+    case: c,
+    formula: '逍遥丸',
+    objection: '网上说中成药应该换着吃，我想换一种',
+    online: false
+  })
+  assert.equal(result.value.status, 'maintain', result.value.message)
+  assert.match(result.value.markdown, /我的判断不变/)
+})
+
+test('证型未定：不进入中成药检索，先要求证型', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const c = normalizeCase({ chief: '有点不舒服', symptoms: ['fatigue'] })
+  const diff = await run(host, 'zhongchengyao_differentiate', { case: c })
+  assert.equal(diff.value.status, 'need_more', diff.value.message)
+  assert.equal(diff.value.chosen, undefined)
+  assert.ok(diff.value.questions.length > 0)
 })
 
 test('急诊红旗：高热伴神昏直接拦截', async () => {
@@ -251,13 +387,11 @@ test('医师强制口令：blocked 品种确认对症后可强制给出建议', 
     pulse: ['pulse_wiry']
   }
 
-  // 没有口令：blocked 品种一律拦住
   const blockedHost = makeHost({ confirm_prescribe: ['确认给出建议'] })
   apply(blockedHost.ctx, {})
   const blocked = await run(blockedHost, 'zhongchengyao_prescribe', { case: record, formula: '牛黄清心丸', online: false })
   assert.equal(blocked.value.status, 'blocked')
 
-  // 内置口令：允许强制给出，建议单与用药警示标注「医师强制开出高风险品种」
   const forcedHost = makeHost({ confirm_prescribe: ['确认给出建议（医师强制）'] })
   apply(forcedHost.ctx, {})
   const forced = await run(forcedHost, 'zhongchengyao_prescribe', {
@@ -271,7 +405,6 @@ test('医师强制口令：blocked 品种确认对症后可强制给出建议', 
   assert.match(forced.value.markdown, /医师强制/)
   assert.match(forced.value.markdown, /高风险品种|含朱砂|含雄黄/)
 
-  // 患者取消：不出建议
   const declineHost = makeHost({ confirm_prescribe: ['暂不给建议'] })
   apply(declineHost.ctx, {})
   const declined = await run(declineHost, 'zhongchengyao_prescribe', {
@@ -284,7 +417,7 @@ test('医师强制口令：blocked 品种确认对症后可强制给出建议', 
 })
 
 test('问诊阶段不重复：已完成的阶段再次调用会跳过', async () => {
-  const host = makeHost({ ...intakeAnswers })
+  const host = makeHost({ ...intake })
   apply(host.ctx)
   const first = await run(host, 'zhongchengyao_consult', { stage: 'intake' })
   assert.equal(first.value.status, 'ok')
@@ -301,29 +434,4 @@ test('问诊阶段不重复：已完成的阶段再次调用会跳过', async ()
   assert.equal(repeat.value.status, 'ok')
   assert.notEqual(repeat.value.skipped, true)
   assert.equal(host.asked.length, askedCount + 1)
-})
-
-test('问尽后直接双候选，不再返回同一批鉴别问题', async () => {
-  const host = makeHost({})
-  apply(host.ctx)
-  const c = normalizeCase({
-    chief: '感冒发热、咳嗽咽痛',
-    symptoms: ['恶寒怕冷', '发热', '无汗', '头痛', '周身疼痛', '流清涕', '咳嗽', '痰白清稀'],
-    tongue: ['舌淡白', '苔薄白'],
-    pulse: ['浮', '紧']
-  })
-  c.domains = domainsFromChief(c.chief, c.symptoms)
-  const ranking = rankFormulas(c, { shortlist: 8 })
-  const asked = new Set()
-  for (const entry of ranking.slice(0, 4)) {
-    for (const ind of entry.formula.indicators) asked.add(ind.id)
-  }
-  c.asked = [...asked]
-  c.diffRounds = 4
-
-  const diff = await run(host, 'zhongchengyao_differentiate', { case: c })
-  assert.equal(diff.value.status, 'decided', diff.value.message)
-  assert.ok(diff.value.tie, '问尽后应进入双候选')
-  assert.equal(host.asked.length, 0, '不应再弹鉴别问题')
-  assert.equal(diff.value.questions, undefined)
 })

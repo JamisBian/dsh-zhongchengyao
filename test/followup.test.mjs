@@ -11,7 +11,9 @@ import {
   applyFollowupAnswers,
   assessState,
   reducePlan,
-  followupMarkdown
+  followupMarkdown,
+  detailSymptomIds,
+  ADHERENCE
 } from '../lib/engine/followup.js'
 
 function makeHost(script = [], { withQuestions = true } = {}) {
@@ -168,17 +170,58 @@ test('提问映射：中成药版的选项能回填', () => {
   assert.deepEqual(state, { days: 3, effect: '明显好转', sideEffect: '中等', detail: ['心慌/失眠'] })
 })
 
+test('复诊先核对用法：未按说明先纠正用法，不归因于品种', () => {
+  const result = decideFollowup({
+    caseData: liverCase(),
+    formula: resolveFormula('逍遥丸'),
+    days: 2,
+    effect: '明显好转',
+    sideEffect: '中等',
+    detail: ['胃脘不适/恶心'],
+    adherence: '未按说明',
+    usage: ['剂量或次数与处方不同']
+  })
+  assert.equal(result.status, 'usage')
+  assert.match(result.label, /先核对用法/)
+  assert.match(followupMarkdown(result), /先纠正用法/)
+  assert.match(result.reasons.join(''), /不能直接归因/)
+})
+
+test('严重不良反应 + 未按说明：仍先停药，并转下一轮问诊', () => {
+  const result = decideFollowup({
+    caseData: liverCase(),
+    formula: resolveFormula('逍遥丸'),
+    days: 1,
+    effect: '明显好转',
+    sideEffect: '严重',
+    detail: ['胃脘不适/恶心'],
+    adherence: '未按说明',
+    usage: ['漏服或服药时间不固定']
+  })
+  assert.equal(result.status, 'stop')
+  assert.equal(result.reconsult, true)
+  assert.equal(result.next_stage, 'revisit')
+  assert.match(result.message, /下一轮问诊/)
+  assert.match(result.message, /用法偏差/)
+})
+
+test('复诊副作用表现映射成症状，下一轮不重复问', () => {
+  assert.deepEqual(detailSymptomIds(['胃脘不适/恶心', '腹泻/大便稀']), ['epigastric_distention', 'nausea', 'diarrhea', 'loose_stool'])
+  assert.ok(ADHERENCE.includes('未按说明'))
+})
+
 test('工具：缺信息先弹三问，回来后守方并附「守方续服」建议', async () => {
   const host = makeHost([
     [
       { id: 'fu_days', selected: ['2 天'] },
       { id: 'fu_effect', selected: ['明显好转'] },
-      { id: 'fu_side', selected: ['轻微（能忍）'] }
+      { id: 'fu_side', selected: ['轻微（能忍）'] },
+      { id: 'fu_usage', selected: ['完全按处方说明服用'] }
     ]
   ])
   const { value } = await runTool(host, 'zhongchengyao_followup', { case: liverCase(), formula: '逍遥丸' })
   assert.equal(host.asked.length, 1)
-  assert.deepEqual(host.asked[0].questions.map((q) => q.id), ['fu_days', 'fu_effect', 'fu_side'])
+  assert.deepEqual(host.asked[0].questions.map((q) => q.id), ['fu_days', 'fu_effect', 'fu_side', 'fu_usage'])
   assert.equal(value.status, 'continue')
   assert.ok(value.sheet !== undefined)
   assert.match(value.sheet.title, /守方续服/)
@@ -192,7 +235,8 @@ test('工具：中等不适给减量方案，不出新处方', async () => {
     days: 2,
     effect: '明显好转',
     side_effect: '中等',
-    side_effect_detail: ['腹泻/大便稀']
+    side_effect_detail: ['腹泻/大便稀'],
+    adherence: '按说明'
   })
   assert.equal(value.status, 'reduce')
   assert.equal(value.sheet, undefined)
@@ -203,8 +247,42 @@ test('工具：没有提问界面时返回 manual 与问题清单', async () => 
   const host = makeHost([], { withQuestions: false })
   const { value } = await runTool(host, 'zhongchengyao_followup', { case: liverCase(), formula: '逍遥丸' })
   assert.equal(value.status, 'manual')
-  assert.equal(value.questions.length, 3)
+  assert.equal(value.questions.length, 4)
   assert.match(value.message, /ask_user_question/)
+})
+
+test('工具：严重不良反应停药 → reconsult → revisit 只补新变化', async () => {
+  const host = makeHost([
+    [
+      { id: 'fu_days', selected: ['1 天'] },
+      { id: 'fu_effect', selected: ['明显好转'] },
+      { id: 'fu_side', selected: ['严重（不能坚持/需停药）'] },
+      { id: 'fu_usage', selected: ['完全按处方说明服用'] },
+      { id: 'fu_detail', selected: ['胃脘不适/恶心'] }
+    ],
+    [
+      { id: 'rv_worse', selected: ['以上都没有'] },
+      { id: 'rv_new', selected: ['以上都没有'] },
+      { id: 'rv_signs', selected: ['都没有变化'] }
+    ]
+  ])
+  const followup = await runTool(host, 'zhongchengyao_followup', {
+    case: liverCase(),
+    formula: '逍遥丸'
+  })
+  assert.equal(followup.value.status, 'stop')
+  assert.equal(followup.value.reconsult, true)
+  assert.equal(followup.value.next_stage, 'revisit')
+  assert.ok(followup.value.case.symptoms.includes('nausea'))
+
+  const revisit = await runTool(host, 'zhongchengyao_consult', { stage: 'revisit', case: followup.value.case })
+  assert.equal(revisit.value.status, 'ok', revisit.value.message)
+  assert.ok(revisit.value.case.askedQuestions.includes('rv_worse'))
+  assert.ok(revisit.value.case.askedQuestions.includes('rv_signs'))
+  const askedBefore = host.asked.length
+  const again = await runTool(host, 'zhongchengyao_consult', { stage: 'revisit', case: revisit.value.case })
+  assert.equal(again.value.status, 'ok')
+  assert.equal(host.asked.length, askedBefore, 'revisit 已问过的问题不应再问')
 })
 
 test('复诊问题：只问缺的那几项', () => {

@@ -86,6 +86,7 @@ test('client bundle 注册全部工具卡片', () => {
     }
   })
   assert.deepEqual(Array.from(registered.map((r) => r.options.key)).sort(), [
+    'zhongchengyao_classic',
     'zhongchengyao_consult',
     'zhongchengyao_differentiate',
     'zhongchengyao_discuss',
@@ -169,6 +170,27 @@ test('证据卡片显示判定徽标', () => {
   assert.match(ok, /有药典依据/)
   const bad = flatten(card({ toolName: 'zhongchengyao_evidence', phase: 'result', callId: 'c2', block: resultBlock('zhongchengyao_evidence', { formula: '牛黄解毒片' }, '## 证据核查：牛黄解毒片\n结论：**无药典依据**（方证吻合度 12%）') }))
   assert.match(bad, /无药典依据/)
+})
+
+test('经典方剂卡片渲染出处、剂量与“非中成药”提示', () => {
+  const registration = loadBundle()
+  const plugin = registration.factory(() => fakeReact)
+  const registered = []
+  plugin.apply({ slots: { inject: (_n, cb) => cb(), register: (options, Component) => registered.push({ options, Component }) } })
+  const card = registered.find((r) => r.options.key === 'zhongchengyao_classic').Component
+  const text = [
+    '# 桂枝甘草汤 经典方剂处方参考',
+    '**出处**：《伤寒论》',
+    '**类别**：经典方剂（汤剂参考，非中成药、非药典制剂）',
+    '| 药味 | 参考剂量 |',
+    '| --- | --- |',
+    '| 桂枝 | 12g |'
+  ].join('\n')
+  const element = card({ toolName: 'zhongchengyao_classic', phase: 'result', block: resultBlock('zhongchengyao_classic', { formula: '桂枝甘草汤' }, text) })
+  const rendered = flatten(element)
+  assert.match(rendered, /经典方剂/)
+  assert.match(rendered, /非中成药/)
+  assert.match(rendered, /桂枝/)
 })
 
 test('失败结果渲染失败态', () => {

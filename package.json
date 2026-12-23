@@ -1,7 +1,7 @@
 {
   "name": "dsh-zhongchengyao",
-  "version": "0.4.0",
-  "description": "中医中成药问诊插件：以选项列表问诊 →《中国药典》2020年版一部适应证辨证 → 药典原文、PubMed 与中文期刊（dsh-tcm-lit）证据核查 → 确认后给出用药建议，并内置安全核对与「守正答辩」。",
+  "version": "0.6.0",
+  "description": "中医中成药问诊插件：先八纲辨证，再五脏六腑（含三焦）辨证，具体证型确定后才找对应中成药；无对应中成药时回退经典方剂。含药典原文、PubMed 与中文期刊（dsh-tcm-lit）证据核查、患者确认、复诊守方与安全核对。",
   "keywords": [
     "deepseek",
     "harness",
