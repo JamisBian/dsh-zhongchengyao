@@ -93,17 +93,17 @@ const liverSpleen = {
   ...commonTail
 }
 
-const heartYang = {
+const gallbladderPhlegm = {
   ...intake,
   chief: ['胸胁不舒、心悸、胸闷'],
-  bagang_yinYang: ['偏阳虚（畏寒肢冷、精神不振、小便清长）'],
+  bagang_yinYang: ['不明显 / 不确定'],
   bagang_exteriorInterior: ['里证（病在脏腑，以里症为主）'],
-  bagang_coldHeat: ['寒证（怕冷喜暖、冷痛、痰白清稀、便溏、舌淡）'],
-  bagang_deficiencyExcess: ['虚证（乏力、气短、自汗、食欲差、舌淡脉弱）'],
-  zf_organs: ['心'],
-  zf_heart: ['心阳虚：心悸、畏寒肢冷（全身怕冷）、手足厥冷'],
-  tongue: ['舌淡白'],
-  pulse: ['沉'],
+  bagang_coldHeat: ['寒热错杂（上热下寒、外寒里热等）'],
+  bagang_deficiencyExcess: ['虚实夹杂（既有乏力又有胀满/痰瘀等）'],
+  zf_organs: ['胆'],
+  zf_gallbladder: ['胆郁痰扰：胸闷、焦虑紧张、恶心'],
+  tongue: ['舌红'],
+  pulse: ['弦', '滑'],
   ...commonTail
 }
 
@@ -245,25 +245,25 @@ test('肝郁脾虚：先定证型，再在对应中成药中比较；分差 <4% 
   }
 })
 
-test('没有对应中成药：具体证型 → 经典方剂回退（桂枝甘草汤）', async () => {
+test('没有对应中成药：具体证型 → 经典方剂回退（温胆汤）', async () => {
   const host = makeHost({
-    ...heartYang,
+    ...gallbladderPhlegm,
     confirm_classic: ['确认生成经典方参考'],
     confirm_prescribe: ['确认给出建议']
   })
   apply(host.ctx)
-  const caseData = await walk(host, heartYang)
+  const caseData = await walk(host, gallbladderPhlegm)
   const diff = await run(host, 'zhongchengyao_differentiate', { case: caseData })
   assert.equal(diff.value.status, 'classic', diff.value.message)
-  assert.equal(diff.value.syndrome.name, '心阳虚')
-  assert.equal(diff.value.classic.name, '桂枝甘草汤')
+  assert.equal(diff.value.syndrome.name, '胆郁痰扰')
+  assert.equal(diff.value.classic.name, '温胆汤')
 
   const classic = await run(host, 'zhongchengyao_classic', { case: diff.value.case, formula: diff.value.classic.name })
   assert.equal(classic.value.status, 'prescribed', classic.value.message)
   assert.match(classic.value.sheet.markdown, /经典方剂/)
   assert.match(classic.value.sheet.markdown, /非中成药/)
-  assert.match(classic.value.sheet.markdown, /桂枝/)
-  assert.match(classic.value.sheet.markdown, /甘草/)
+  assert.match(classic.value.sheet.markdown, /温胆汤/)
+  assert.match(classic.value.sheet.markdown, /半夏/)
   assert.match(classic.value.message, /不是中成药/)
 })
 
@@ -271,20 +271,20 @@ test('经典方剂被质疑：按经典出处说明，不冒充药典中成药',
   const host = makeHost({})
   apply(host.ctx)
   const c = normalizeCase({
-    chief: '心悸',
-    symptoms: ['palpitation', 'chill_body', 'cold_limbs'],
-    syndrome: '心阳虚'
+    chief: '胸闷、焦虑',
+    symptoms: ['chest_oppression', 'anxiety', 'nausea'],
+    syndrome: '胆郁痰扰'
   })
   const result = await run(host, 'zhongchengyao_discuss', {
     case: c,
-    formula: '桂枝甘草汤',
+    formula: '温胆汤',
     objection: '网上说这是中成药，应该按药典开',
     online: false
   })
   assert.equal(result.value.status, 'maintain', result.value.message)
   assert.match(result.value.markdown, /经典方剂/)
   assert.match(result.value.markdown, /不是中成药/)
-  assert.match(result.value.markdown, /伤寒论/)
+  assert.match(result.value.markdown, /三因极一病证方论|温胆汤/)
 })
 
 test('有对应中成药时，经典方剂工具拒绝跳过中成药', async () => {
@@ -304,12 +304,12 @@ test('妊娠期经典方剂被安全规则拦截', async () => {
   const host = makeHost({ confirm_classic: ['确认生成经典方参考'] })
   apply(host.ctx)
   const c = normalizeCase({
-    chief: '心悸',
-    symptoms: ['palpitation', 'chill_body', 'cold_limbs'],
+    chief: '胸闷、焦虑',
+    symptoms: ['chest_oppression', 'anxiety', 'nausea'],
     context: ['pregnancy'],
-    syndrome: '心阳虚'
+    syndrome: '胆郁痰扰'
   })
-  const result = await run(host, 'zhongchengyao_classic', { case: c, formula: '桂枝甘草汤' })
+  const result = await run(host, 'zhongchengyao_classic', { case: c, formula: '温胆汤' })
   assert.equal(result.value.status, 'blocked', result.value.message)
 })
 

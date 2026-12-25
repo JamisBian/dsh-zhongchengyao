@@ -97,7 +97,7 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 | 工具 | 作用 |
 | --- | --- |
 | `zhongchengyao_consult` | 6 段问诊：intake → bagang（八纲）→ zangfu（五脏六腑，含三焦）→ zangfu2（具体证型）→ signs → special；严重不良反应停药后可 `stage="revisit"` 只补新变化 |
-| `zhongchengyao_differentiate` | **先定具体证型，再按证型检索中成药**；证型未定继续问；分差 <4% 返回双候选；无对应中成药返回 `classic` |
+| `zhongchengyao_differentiate` | **先定具体证型，再按证型检索中成药**；一个证型可对应多个品种，再按症状细分；功能主治完全相同的品种列给患者选；分差 <4% 返回双候选；无对应中成药返回 `classic` |
 | `zhongchengyao_evidence` | 药典原文 + PubMed + 中文期刊（`tcm_lit_search`）三层证据 |
 | `zhongchengyao_formula` | 品种详情：处方投料量、功能主治、用法用量、注意、规格、页码、风险 |
 | `zhongchengyao_prescribe` | 危险信号筛查 → 证据复核 → 患者确认 → 生成用药建议 |
@@ -129,7 +129,9 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 6. **special**：基础病、正在用药、过敏史、加重因素、补充说明。
 7. **revisit（仅复诊）**：严重不良反应停药后使用；沿用旧病历，只补问原有症状是否加重、有无新不适、哪些指标有变化。
 
-**具体证型确定后才找药**：`zhongchengyao_differentiate` 的中成药检索会被 `case.syndrome` 过滤，只保留药典方证标签与证型对应的品种；没有对应品种时返回 `status:"classic"`。
+**具体证型确定后才找药**：`zhongchengyao_differentiate` 的中成药检索会被 `case.syndrome` 过滤，只保留该证型的候选品种（`formulaNames` 或药典方证标签对应者）；没有对应品种时返回 `status:"classic"`。
+
+**一个证型可以对应多个中成药**：证型目录里的 `formulaNames` 列出该证型的多个候选品种，工具再按患者症状排序、追问鉴别点。**如果候选品种的功能与主治完全一样**，工具不会替患者指定，而是把列表弹给患者选择（无提问界面时返回 `manual`，由模型用 `ask_user_question` 列出）；患者选定后再核查药典依据、确认用药建议。`四物合剂` / `四物颗粒` 就属于这种情况。目前仅 `胆郁痰扰` 仍按经典方（温胆汤）回退，因为 1607 首药典中成药里没有对应品种。
 
 ### JSON 预填与 final_data
 
@@ -166,7 +168,8 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 **证型画像命中**（`patternIndicators`），再加病例覆盖、证型交并、科别、数据完整度；
 相反证型/禁忌扣分。核心品种不额外加分，扩展品种不降权。阈值：
 
-- **先按具体证型过滤**：`formulaMatchesSyndrome` 比对药典 `patterns`/`specificPatterns` 与证型的 `formulaPatterns`；证型外品种不进入候选；
+- **先按具体证型过滤**：`formulaMatchesSyndrome` 优先使用证型显式列出的多个候选 `formulaNames`，否则比对药典 `patterns`/`specificPatterns` 与证型的 `formulaPatterns`；证型外品种不进入候选；
+- **同证型多品种**：多个候选先按症状评分排序；功能与主治原文完全相同的候选，进入 `equivalent_forms`，由工具弹选项交给患者本人选择（不得替患者指定）；
 - 证型确定后，按药典方证指标排序；首选与次选均 >70% 且分差 <4% 时按双候选处理；
 - 最高匹配 ≥60%、命中 ≥2 个方证要点、且至少命中 1 个主症，才进入候选；
 - 首选与次选分差 <4% 且两首均 >70%：**双候选**，分别出两首建议，患者二选一；

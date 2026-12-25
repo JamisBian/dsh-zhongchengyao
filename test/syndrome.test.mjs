@@ -5,11 +5,36 @@ import assert from 'node:assert/strict'
 import { questionsFor, applyAnswers, parseAge, seedAskedQuestions, pendingQuestionsFor } from '../lib/questions.js'
 import { normalizeCase, finalCaseData } from '../lib/engine/case.js'
 import { determineSyndrome, scoreSyndrome } from '../lib/engine/syndrome.js'
-import { rankFormulas, formulaMatchesSyndrome } from '../lib/engine/match.js'
+import { rankFormulas, formulaMatchesSyndrome, equivalentFormsByIndication, hasUsableFormulaForSyndrome } from '../lib/engine/match.js'
 import { FORMULAS, resolveFormula } from '../lib/data/index.js'
 import { resolveSyndrome, ORGANS, SYNDROMES } from '../lib/data/syndromes.js'
 import { classicForSyndrome } from '../lib/engine/classic.js'
 import { CLASSIC_FORMULAS } from '../lib/data/classic-formulas.js'
+import { apply } from '../lib/index.js'
+
+function makeHost(answerMap) {
+  const registered = new Map()
+  const asked = []
+  const ctx = {
+    skills: { register() { return () => {} } },
+    effect: (run) => run() ?? (() => {}),
+    systemPrompt: { section: () => () => {} },
+    tools: { register(d) { registered.set(d.name, d); return () => registered.delete(d.name) } },
+    userQuestions: {
+      async ask(request) {
+        asked.push(request.questions.map((q) => q.id))
+        return { answers: request.questions.map((q) => ({ id: q.id, selected: answerMap[q.id] ?? ['以上都没有'] })) }
+      }
+    },
+    get(service) { return this[service] }
+  }
+  apply(ctx)
+  return { ctx, registered, asked }
+}
+async function run(host, toolName, args) {
+  const d = host.registered.get(toolName)
+  return { value: await d.execute(args, { callId: 'c', signal: new AbortController().signal, arguments: args }) }
+}
 
 test('问诊顺序：八纲是独立第一阶段，脏腑定位覆盖五脏六腑（含三焦）', () => {
   const bagang = questionsFor('bagang')
@@ -124,15 +149,15 @@ test('有对应中成药但症状不足：要求补症状，不误走经典方',
 
 test('证型没有对应中成药时：中成药排序为空，经典方剂有回退', () => {
   const c = normalizeCase({
-    chief: '心悸',
-    symptoms: ['palpitation', 'chill_body', 'cold_limbs'],
-    organs: ['heart'],
-    syndromes: ['心阳虚'],
-    bagang: { yinYang: 'yang', exteriorInterior: 'interior', coldHeat: 'cold', deficiencyExcess: 'deficiency' }
+    chief: '胸闷、焦虑',
+    symptoms: ['chest_oppression', 'anxiety', 'nausea'],
+    organs: ['gallbladder'],
+    syndromes: ['胆郁痰扰'],
+    bagang: { yinYang: 'neutral', exteriorInterior: 'interior', coldHeat: 'mixed', deficiencyExcess: 'mixed' }
   })
-  c.syndrome = '心阳虚'
+  c.syndrome = '胆郁痰扰'
   assert.deepEqual(rankFormulas(c), [])
-  assert.equal(classicForSyndrome('心阳虚')?.name, '桂枝甘草汤')
+  assert.equal(classicForSyndrome('胆郁痰扰')?.name, '温胆汤')
 })
 
 test('证型目录中的药典方证标签都能在 1607 首中成药里找到', () => {
@@ -209,6 +234,53 @@ test('final_data 是完整病历，保留证型与已问题目状态', () => {
   assert.deepEqual(final.organs, ['heart'])
   assert.deepEqual(final.syndromes, ['心阴虚'])
   assert.ok(final.askedQuestions.includes('rv_worse'))
+})
+
+test('同一证型可对应多个中成药；功能主治完全相同才列表', () => {
+  const names = SYNDROMES.flatMap((s) => s.formulaNames ?? [])
+  const all = new Set(FORMULAS.map((f) => f.name))
+  for (const name of names) assert.ok(all.has(name), `候选中成药不存在：${name}`)
+  for (const s of SYNDROMES.filter((x) => (x.formulaNames ?? []).length > 0)) {
+    assert.ok(hasUsableFormulaForSyndrome(normalizeCase({}), s.name), `${s.name} 有候选但无法命中`)
+  }
+  assert.ok(formulaMatchesSyndrome(resolveFormula('四物合剂'), '心血虚'))
+  assert.ok(formulaMatchesSyndrome(resolveFormula('四物颗粒'), '心血虚'))
+  const caseData = normalizeCase({ symptoms: ['palpitation', 'insomnia'], syndrome: '心血虚' })
+  const group = equivalentFormsByIndication(resolveFormula('四物合剂'), caseData).map((f) => f.name)
+  assert.deepEqual(group.sort(), ['四物合剂', '四物颗粒'].sort())
+  // 五苓胶囊/五苓散功能相同，但药典主治文字不同，不按“完全相同”处理。
+  const wuling = equivalentFormsByIndication(resolveFormula('五苓胶囊'), normalizeCase({})).map((f) => f.name)
+  assert.equal(wuling.length, 1)
+})
+
+test('功能主治完全相同的候选，工具会列表让患者选择', async () => {
+  const host = makeHost({
+    choose_equivalent: ['四物颗粒'],
+    confirm_prescribe: ['确认给出建议']
+  })
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '心悸、失眠',
+    symptoms: ['palpitation', 'insomnia', 'dreamy_sleep', 'pale_complexion'],
+    tongue: ['tongue_pale'],
+    pulse: ['pulse_thin'],
+    syndrome: '心血虚',
+    syndromes: ['心血虚'],
+    bagang: { yinYang: 'yin', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'deficiency' }
+  })
+  const result = await run(host, 'zhongchengyao_differentiate', { case: c })
+  assert.equal(result.value.status, 'decided', result.value.message)
+  assert.equal(result.value.chosen.name, '四物颗粒')
+  const names = result.value.equivalent_forms.map((f) => f.name)
+  assert.ok(names.includes('四物合剂'))
+  assert.ok(names.includes('四物颗粒'))
+  assert.ok(host.asked[0].includes('choose_equivalent'))
+
+  const evidence = await run(host, 'zhongchengyao_evidence', { case: result.value.case, formula: result.value.chosen.name, online: false })
+  assert.equal(evidence.value.verdict, 'supported')
+  const prescribe = await run(host, 'zhongchengyao_prescribe', { case: result.value.case, formula: result.value.chosen.name, online: false })
+  assert.equal(prescribe.value.status, 'prescribed', prescribe.value.message)
+  assert.equal(prescribe.value.formula.name, '四物颗粒')
 })
 
 test('证型别名与药典方证标签解析', () => {
