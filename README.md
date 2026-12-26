@@ -22,6 +22,8 @@
 | 经典方剂回退 | `lib/data/classic-formulas.js` 收录 **43** 首常用经典方（含仲景方与后世方），仅在具体证型没有对应中成药时使用 |
 | 每条字段 | 药典页码、处方（投料量）、功能与主治、用法与用量、注意、规格、贮藏、剂型/途径、`formKey`（同方剂型归一键）、证型 `patterns`、证型主症 `patternIndicators`、方证指标、禁忌标记、风险分级 |
 | 数据完整性 | **1607/1607** 首均有非空功能、主治、证型、证型症状与 ≥2 条方证指标；`npm run audit` 可复核 |
+| 证型索引 | `lib/data/syndrome-formulas.js`：由 1607 首药典中成药反查，含 **76 个目录证型 + 106 个药典证型原词**；复合证型拆入子证型（如肝肾阴虚 → 肝阴虚 + 肾阴虚） |
+| 可核对清单 | `data/formula-syndrome-map.csv`（1607 首逐药对照：药典证型、归入目录证型）、`data/syndrome-formulas.md`（人读版） |
 
 **自动推荐范围**：1607 条中，除被标为 `blocked` 的 167 首（注射剂、含毒性/特殊管理药材、
 含西药成分）外，其余 **1440 首全部进入自动推荐候选池**，只要方证指标对得上就可以被推荐。核心 92 首只是人工校准过
@@ -129,9 +131,9 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 6. **special**：基础病、正在用药、过敏史、加重因素、补充说明。
 7. **revisit（仅复诊）**：严重不良反应停药后使用；沿用旧病历，只补问原有症状是否加重、有无新不适、哪些指标有变化。
 
-**具体证型确定后才找药**：`zhongchengyao_differentiate` 的中成药检索会被 `case.syndrome` 过滤，只保留该证型的候选品种（`formulaNames` 或药典方证标签对应者）；没有对应品种时返回 `status:"classic"`。
+**具体证型确定后才找药**：`zhongchengyao_differentiate` 的中成药检索会被 `case.syndrome` 过滤，候选来自 `lib/data/syndrome-formulas.js` 的完整索引（由药典 1607 首中成药按原文证型词反查）；没有对应品种时返回 `status:"classic"`。
 
-**一个证型可以对应多个中成药**：证型目录里的 `formulaNames` 列出该证型的多个候选品种，工具再按患者症状排序、追问鉴别点。**如果候选品种的功能与主治完全一样**，工具不会替患者指定，而是把列表弹给患者选择（无提问界面时返回 `manual`，由模型用 `ask_user_question` 列出）；患者选定后再核查药典依据、确认用药建议。`四物合剂` / `四物颗粒` 就属于这种情况。目前仅 `胆郁痰扰` 仍按经典方（温胆汤）回退，因为 1607 首药典中成药里没有对应品种。
+**一个证型可以对应多个中成药**：证型目录里的 `formulaNames` 列出该证型的全部候选品种（由 1607 首药典中成药反查，复合证型会拆入子证型；例如肝肾阴虚的杞菊地黄丸同时进入肝阴虚与肾阴虚），工具再按患者症状排序、追问鉴别点。**如果候选品种的功能与主治完全一样**，工具不会替患者指定，而是把列表弹给患者选择（无提问界面时返回 `manual`，由模型用 `ask_user_question` 列出）；患者选定后再核查药典依据、确认用药建议。`四物合剂` / `四物颗粒` 就属于这种情况。目前仅 `胆郁痰扰` 仍按经典方（温胆汤）回退，因为 1607 首药典中成药里没有对应品种。
 
 ### 预填病历（自然语言 / JSON）与 final_data
 
@@ -159,7 +161,7 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 
 **辨证链**：`bagang`（八纲）→ `zangfu`（五脏六腑定位）→ `zangfu2`（具体证型）→ `differentiate`。证型目录在
 `lib/data/syndromes.js`，包含 76 个具体证型（含复合证型），每个证型有八纲归类、脏腑归属、主症/兼症、
-药典方证标签（`formulaPatterns`）和经典方剂回退。证型未确定时，`differentiate` 只返回证型问题，不检索中成药。
+药典方证标签（`formulaPatterns`）、完整候选索引（`formulaNames`，来自 `lib/data/syndrome-formulas.js`）和经典方剂回退。证型未确定时，`differentiate` 只返回证型问题，不检索中成药。
 
 每条中成药有：
 
@@ -176,7 +178,7 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 **证型画像命中**（`patternIndicators`），再加病例覆盖、证型交并、科别、数据完整度；
 相反证型/禁忌扣分。核心品种不额外加分，扩展品种不降权。阈值：
 
-- **先按具体证型过滤**：`formulaMatchesSyndrome` 优先使用证型显式列出的多个候选 `formulaNames`，否则比对药典 `patterns`/`specificPatterns` 与证型的 `formulaPatterns`；证型外品种不进入候选；
+- **先按具体证型过滤**：`formulaMatchesSyndrome` 以生成的完整索引 `formulaNames` 为准（无对应中成药时为空，不再退回旧标签捞药）；证型外品种不进入候选；
 - **同证型多品种**：多个候选先按症状评分排序；功能与主治原文完全相同的候选，进入 `equivalent_forms`，由工具弹选项交给患者本人选择（不得替患者指定）；
 - 证型确定后，按药典方证指标排序；首选与次选均 >70% 且分差 <4% 时按双候选处理；
 - 最高匹配 ≥60%、命中 ≥2 个方证要点、且至少命中 1 个主症，才进入候选；
@@ -222,21 +224,26 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 ```bash
 node scripts/fetch-chp.mjs          # 缓存到 .research/chp-raw（约 13 MB，1607 条）
 python3 scripts/gen-chp-data.py     # 解析 + 核心校准 + 安全分析 → lib/data/chp-entries.js
+node scripts/gen-syndrome-index.mjs # 1607 首反查证型 → lib/data/syndrome-formulas.js
 ```
 
 - `scripts/chp/extract.py`：HTML 分段、处方/功能主治/用法用量/注意/规格抽取；
   兼容「用于……」与「主治……」两种写法，避免主治被抽空；
 - `scripts/chp/kb.py`：症状/证型词表、原文指标抽取、证型推断、证型画像应用、两遍构建；
-- `scripts/chp/patterns.py`：证型知识层：95 个证型画像（主症/兼症）、别名归一、
+- `scripts/chp/patterns.py`：证型知识层：全部证型画像（主症/兼症）、别名归一、
   复合证型拆解、功能词兜底、极少数方名人工指定；
 - `scripts/chp/core.py`：92 首核心中成药的人工校准指标；
 - `scripts/chp/safety.py`：毒性药材、西药成分、注意项风险分析；
 - `scripts/chp/build.py`：第一遍抽原文证型/指标 → 统计补冷门证型画像 → 第二遍补证型症状 →
   同方不同剂型合并；
-- `scripts/chp/finalize.py`：生成运行时 `lib/data/chp-entries.js` 与 `symptom-terms.js`。
+- `scripts/chp/finalize.py`：生成运行时 `lib/data/chp-entries.js` 与 `symptom-terms.js`；
+- `scripts/gen-syndrome-index.mjs`：按药典证型原词 + 功能主治反查，生成 `lib/data/syndrome-formulas.js`、
+  `data/formula-syndrome-map.csv`、`data/syndrome-formulas.md`；复合证型按 `scripts/syndrome-label-map.mjs`
+  的规则拆入子证型，未归入目录的证型原词保留为独立药典证型行。
+- `scripts/audit-syndromes.mjs`：证型索引审计（1607 首全覆盖、空证型经典方回退、复合拆分、局部给药拦截、单品种清单）。
 
 生成结果是确定性的；仓库已提交生成后的数据，普通使用者不需要跑 Python。改完数据先跑
-`npm run audit`，再跑 `npm test`。
+`npm run audit`（数据完整性 + 证型索引两道审计），再跑 `npm test`。
 
 **经典方剂回退**：`lib/data/classic-formulas.js` 是独立的经典方剂参考库（43 首，现代常用成人量），
 仅由 `zhongchengyao_classic` 在证型没有对应中成药时使用；它不是药典中成药数据，也不参与 1607 首药典方证排序。

@@ -310,7 +310,7 @@ SYNDROME_COMPONENTS_EXTRA = {
     '中风': ['血瘀', '痰湿'],
     '痰迷心窍': ['痰湿', '心神不宁'],
     '风痰': ['风邪', '痰湿'],
-    '肝风': ['肝火'],
+    '肝风': [],
     '气郁': ['肝郁', '气滞'],
     '经络阻隔': ['血瘀'],
     '风火': ['风热', '肝火'],
@@ -369,6 +369,9 @@ FUNCTION_PATTERN_RULES = [
 
 # 极少数功能词也兜不住的品种，按方名人工指定（只影响证型标签，不动安全分级）。
 ENTRY_PATTERN_OVERRIDES = {
+    # 导赤丸主治只写「火热内盛」，但原文症见口舌生疮、心胸烦热、小便短赤，
+    # 是心火下移小肠；功能词兜底会误落湿浊/肠燥，这里按原文主治人工校正。
+    '导赤丸': ['心火', '小肠实热', '实热'],
     '姜酊': ['胃寒'],
     '颠茄片': ['气滞'],
     '颠茄酊': ['气滞'],
@@ -421,7 +424,7 @@ _EXTRA_PHRASES = {
     '心阴亏虚': ['心阴不足', '心阴亏虚', '心阴虚'],
     '胃阴不足': ['胃阴不足', '胃阴虚', '胃阴亏虚'],
     '肝阴不足': ['肝阴不足', '肝阴虚', '肝阴亏虚', '肝阴不足、肝气偏盛'],
-    '脾肾两虚': ['脾肾两虚', '脾肾两亏', '脾肾亏虚', '脾肾阳虚'],
+    '脾肾两虚': ['脾肾两虚', '脾肾两亏', '脾肾亏虚'],
     '肺肾两虚': ['肺肾两虚', '肺肾气虚', '肺肾亏虚'],
     '肺气虚': ['肺气不足', '肺气虚', '肺卫不固', '肺气不足、风邪外袭'],
     '表虚': ['表虚', '卫气不固', '卫表不固', '表虚不固'],
@@ -480,3 +483,125 @@ for _alias, _canon in PATTERN_ALIASES.items():
     SYNDROME_TERMS_EXTRA.setdefault(_canon, []).append(_alias)
 for _tag in PATTERN_PROFILE:
     SYNDROME_TERMS_EXTRA.setdefault(_tag, [])
+
+# ── 证型目录补全（2026-12） ─────────────────────────────────────────
+# 药典正文里的写法与 76 个具体证型名并不完全一一对应；上表原先缺了
+# 「心阳虚」「心血虚」「心血瘀阻」等词条，导致这些证型只能靠人工
+# formulaNames 兜底。这里把目录里缺失的证型词条一次性补齐，并同步
+# 补上画像与子证型，保证「药典原文能抽到的证型」都能落库。
+_CATALOG_TERMS_PATCH = {
+    '心阳虚': ['心阳虚', '心阳不振', '心阳不足', '心阳亏虚', '心阳失展'],
+    '心血虚': ['心血虚', '心血不足', '心血亏虚'],
+    '心血瘀阻': ['心血瘀阻', '心血瘀阻证'],
+    '心火亢盛': ['心火亢盛', '心火上炎', '心火炽盛', '心火偏旺'],
+    '心肾阳虚': ['心肾阳虚', '心肾阳衰'],
+    '肝血虚': ['肝血虚', '肝血不足', '肝血亏虚'],
+    '寒滞肝脉': ['寒滞肝脉', '寒凝肝脉'],
+    '脾阳虚': ['脾阳虚', '脾阳不足', '脾阳虚衰'],
+    '脾不统血': ['脾不统血', '脾失统血'],
+    '寒湿困脾': ['寒湿困脾', '寒湿中阻', '寒湿困阻'],
+    '湿热蕴脾': ['湿热蕴脾', '脾胃湿热', '湿热中阻'],
+    '脾肾阳虚': ['脾肾阳虚', '脾肾阳衰'],
+    '肺阴虚': ['肺阴虚', '肺阴不足', '肺阴亏虚'],
+    '水寒射肺': ['水寒射肺', '寒饮射肺', '寒饮犯肺'],
+    '肾精不足': ['肾精不足', '肾精亏虚', '肾精亏损'],
+    '肾气不固': ['肾气不固'],
+    '肾虚水泛': ['肾虚水泛', '肾阳虚水泛', '水泛肾虚'],
+    '膀胱虚寒': ['膀胱虚寒', '膀胱虚冷'],
+    '胆郁痰扰': ['胆郁痰扰'],
+    '胃气虚': ['胃气虚', '胃气不足', '胃气虚弱'],
+    '胃阳虚': ['胃阳虚', '胃阳不足'],
+    '小肠实热': ['小肠实热', '小肠热盛', '心火下移小肠'],
+    '大肠湿热': ['大肠湿热', '肠道湿热', '湿热下注大肠'],
+    '大肠虚寒': ['大肠虚寒', '大肠虚冷'],
+    '三焦气化不利': ['三焦气化不利', '三焦气化失司', '气化不利'],
+    '三焦湿热': ['三焦湿热', '湿热弥漫三焦'],
+    '三焦水停': ['三焦水停', '水停三焦'],
+}
+for _tag, _terms in _CATALOG_TERMS_PATCH.items():
+    _merged = list(SYNDROME_TERMS_EXTRA.get(_tag, []))
+    for _term in _terms:
+        if _term not in _merged:
+            _merged.append(_term)
+    SYNDROME_TERMS_EXTRA[_tag] = _merged
+
+_CATALOG_PROFILE_PATCH = {
+    '心阳虚': {'key': ['palpitation', 'chill_body', 'cold_limbs', 'chest_oppression'],
+               'support': ['short_breath', 'fatigue', 'edema']},
+    '心血虚': {'key': ['palpitation', 'insomnia', 'dreamy_sleep', 'pale_complexion'],
+               'support': ['dizziness', 'forgetfulness']},
+    '心血瘀阻': {'key': ['chest_pain', 'chest_oppression', 'palpitation', 'stabbing_pain'],
+                 'support': ['numbness', 'dark_urine']},
+    '心火亢盛': {'key': ['mouth_ulcer', 'irritability', 'insomnia'],
+                 'support': ['dark_urine', 'palpitation', 'thirst']},
+    '心肾阳虚': {'key': ['palpitation', 'cold_limbs', 'edema', 'clear_urine'],
+                 'support': ['short_breath', 'fatigue', 'back_ache']},
+    '肝血虚': {'key': ['dizziness', 'blurred_vision', 'eye_dry', 'pale_complexion'],
+               'support': ['insomnia', 'numbness', 'menstruation_light']},
+    '寒滞肝脉': {'key': ['lower_abdomen', 'cold_pain', 'cold_limbs', 'menstrual_dark'],
+                 'support': ['menstrual_clots', 'back_ache']},
+    '脾阳虚': {'key': ['poor_appetite', 'loose_stool', 'cold_limbs', 'abdominal_fullness'],
+               'support': ['fatigue', 'edema', 'cold_pain']},
+    '脾不统血': {'key': ['bleeding', 'fatigue', 'short_breath'],
+                 'support': ['pale_complexion', 'dizziness', 'poor_appetite']},
+    '寒湿困脾': {'key': ['poor_appetite', 'abdominal_fullness', 'heavy_body', 'loose_stool'],
+                 'support': ['nausea', 'edema', 'dizziness']},
+    '湿热蕴脾': {'key': ['heavy_body', 'poor_appetite', 'dark_urine', 'loose_stool'],
+                 'support': ['bitter_mouth', 'jaundice', 'nausea']},
+    '脾肾阳虚': {'key': ['cold_limbs', 'loose_stool', 'back_ache', 'edema'],
+                 'support': ['fatigue', 'poor_appetite', 'frequent_urine']},
+    '肺阴虚': {'key': ['cough_dry', 'dry_mouth', 'sore_throat'],
+               'support': ['night_sweat', 'hoarseness', 'thirst']},
+    '水寒射肺': {'key': ['cough', 'white_sputum', 'wheezing', 'chill_body'],
+                 'support': ['edema', 'no_sweat', 'short_breath']},
+    '肾精不足': {'key': ['back_ache', 'knee_sore', 'tinnitus', 'forgetfulness', 'hair_loss'],
+                 'support': ['dizziness', 'waist_sore', 'weight_loss']},
+    '肾气不固': {'key': ['frequent_urine', 'enuresis', 'spermatorrhea', 'premature_ejaculation'],
+                 'support': ['back_ache', 'fatigue', 'clear_urine']},
+    '肾虚水泛': {'key': ['edema', 'difficult_urine', 'heavy_body', 'cold_limbs'],
+                 'support': ['palpitation', 'dizziness', 'loose_stool']},
+    '膀胱虚寒': {'key': ['frequent_urine', 'clear_urine', 'enuresis'],
+                 'support': ['back_ache', 'cold_limbs', 'urinary_urgency']},
+    '胆郁痰扰': {'key': ['chest_oppression', 'anxiety', 'nausea', 'bitter_mouth'],
+                 'support': ['insomnia', 'dizziness', 'palpitation']},
+    '胃气虚': {'key': ['poor_appetite', 'epigastric_distention', 'fatigue'],
+               'support': ['belching', 'loose_stool', 'nausea']},
+    '胃阳虚': {'key': ['epigastric_pain', 'cold_pain', 'vomiting'],
+               'support': ['poor_appetite', 'saliva', 'cold_limbs']},
+    '小肠实热': {'key': ['mouth_ulcer', 'dark_urine', 'urinary_pain', 'irritability'],
+                 'support': ['insomnia', 'thirst', 'urinary_urgency']},
+    '大肠湿热': {'key': ['diarrhea', 'mucus_stool', 'abdominal_pain', 'dark_urine'],
+                 'support': ['fever', 'thirst', 'urinary_urgency']},
+    '大肠虚寒': {'key': ['diarrhea', 'loose_stool', 'cold_pain', 'cold_limbs'],
+                 'support': ['abdominal_pain', 'poor_appetite', 'fatigue']},
+    '三焦气化不利': {'key': ['edema', 'difficult_urine', 'heavy_body'],
+                     'support': ['abdominal_fullness', 'dizziness', 'nausea']},
+    '三焦湿热': {'key': ['heavy_body', 'poor_appetite', 'dark_urine', 'chest_oppression'],
+                 'support': ['nausea', 'fever', 'loose_stool']},
+    '三焦水停': {'key': ['edema', 'difficult_urine', 'heavy_body'],
+                 'support': ['abdominal_fullness', 'dizziness', 'nausea']},
+}
+PATTERN_PROFILE.update(_CATALOG_PROFILE_PATCH)
+
+_CATALOG_COMPONENT_PATCH = {
+    '心阳虚': ['阳虚'], '心血虚': ['血虚'], '心血瘀阻': ['血瘀'],
+    '心肾阳虚': ['阳虚', '心阳虚', '肾阳不足'],
+    '肝血虚': ['血虚'], '肝阴不足': ['阴虚'], '寒滞肝脉': ['寒凝', '血瘀'],
+    '脾阳虚': ['阳虚'], '脾不统血': ['气虚', '血虚'],
+    '寒湿困脾': ['寒湿', '脾虚'], '湿热蕴脾': ['湿热'],
+    '脾肾阳虚': ['阳虚', '脾阳虚', '肾阳不足'],
+    '肺阴虚': ['阴虚'], '水寒射肺': ['阳虚', '痰湿'],
+    '肾精不足': ['肾虚'], '肾气不固': ['气虚', '肾虚'],
+    '肾虚水泛': ['阳虚', '水湿内停', '肾虚'],
+    '膀胱虚寒': ['阳虚', '肾虚'], '胆郁痰扰': ['痰湿', '气滞'],
+    '胃气虚': ['气虚'], '胃阳虚': ['阳虚'],
+    '大肠湿热': ['湿热'], '大肠虚寒': ['阳虚'],
+    '三焦气化不利': ['阳虚', '水湿内停'], '三焦湿热': ['湿热'],
+    '三焦水停': ['水湿内停'],
+}
+for _tag, _parts in _CATALOG_COMPONENT_PATCH.items():
+    _merged = list(SYNDROME_COMPONENTS_EXTRA.get(_tag, []))
+    for _part in _parts:
+        if _part not in _merged:
+            _merged.append(_part)
+    SYNDROME_COMPONENTS_EXTRA[_tag] = _merged

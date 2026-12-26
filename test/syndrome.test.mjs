@@ -260,8 +260,8 @@ test('功能主治完全相同的候选，工具会列表让患者选择', async
   })
   apply(host.ctx)
   const c = normalizeCase({
-    chief: '心悸、失眠',
-    symptoms: ['palpitation', 'insomnia', 'dreamy_sleep', 'pale_complexion'],
+    chief: '头晕、心悸、月经量少',
+    symptoms: ['dizziness', 'blurred_vision', 'palpitation', 'pale_complexion', 'menstruation_light'],
     tongue: ['tongue_pale'],
     pulse: ['pulse_thin'],
     syndrome: '心血虚',
