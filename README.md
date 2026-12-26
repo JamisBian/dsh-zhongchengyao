@@ -133,10 +133,18 @@ npm run audit     # 1607 首中成药的功能主治/证型/证型症状/指标�
 
 **一个证型可以对应多个中成药**：证型目录里的 `formulaNames` 列出该证型的多个候选品种，工具再按患者症状排序、追问鉴别点。**如果候选品种的功能与主治完全一样**，工具不会替患者指定，而是把列表弹给患者选择（无提问界面时返回 `manual`，由模型用 `ask_user_question` 列出）；患者选定后再核查药典依据、确认用药建议。`四物合剂` / `四物颗粒` 就属于这种情况。目前仅 `胆郁痰扰` 仍按经典方（温胆汤）回退，因为 1607 首药典中成药里没有对应品种。
 
-### JSON 预填与 final_data
+### 预填病历（自然语言 / JSON）与 final_data
 
-- 支持 `/zhongchengyao` 后附 JSON 预填病历。已填字段、`asked` 选项和 `askedQuestions` 题目会自动跳过；
-  预填 JSON 不带 `askedQuestions` 时，由已提供字段推导已问题目，避免重复采集。
+- 支持 `/zhongchengyao` 后直接跟自然语言，例如
+  `/zhongchengyao 水补照，男，18岁。每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。`。
+  把命令后的原文传给 `zhongchengyao_consult({ stage:"intake", text })`，工具会自动解析姓名、性别、年龄、
+  主诉与症状（`lib/engine/parse-case-text.js`），无需先把自然语言转成 JSON。模型若忘记传 `case`/`text`，
+  工具会从本轮 `/zhongchengyao ...` 用户消息里兜底解析，不把命令里的病历丢掉。
+- 也支持 `/zhongchengyao` 后附 JSON 预填病历；`case` 接受对象或 JSON 字符串。已填字段、`asked` 选项
+  和 `askedQuestions` 题目会自动跳过；预填 JSON 不带 `askedQuestions` 时，由已提供字段推导已问题目，
+  避免重复采集。
+- 兼容模型/外部常见的字段别名：`name`、`gender`、`chiefComplaint` 等，与 `patient.name`、
+  `patient.sex`、`chief` 等价，避免已给资料因键名不同被丢掉而再次追问。
 - 整张问诊卡没有可问项时直接跳过；`repeat:true` 仍可显式重问某个阶段。
 - 所有带 `case` 入参的工具返回附 `final_data`（完整归一化病历，含 `bagang` / `organs` /
   `syndromes` / `syndrome` / `askedQuestions` / `worsened` 等内部状态），并在模型可见输出末尾追加

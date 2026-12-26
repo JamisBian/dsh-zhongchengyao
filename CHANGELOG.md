@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- feat(prefill): **支持 `/zhongchengyao` 后直接跟自然语言**，不必先把患者原话转成 JSON：
+  `/zhongchengyao 水补照，男，18岁。每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。`
+  新增 `lib/engine/parse-case-text.js` 解析姓名/性别/年龄/主诉/症状；`zhongchengyao_consult` 新增
+  `text` 入参，自动解析后只补问缺项（如病程、特殊情况），已解析出的姓名/性别/年龄/主诉不再重复询问。
+  模型若忘记传 `case`/`text`，工具会从本轮 `/zhongchengyao ...` 用户消息里兜底读取，不把命令里的病历丢掉。
+- fix(prefill): JSON/对象预填兼容字段别名（`name`、`gender`、`chiefComplaint`、中文键名）以及
+  JSON 字符串；`normalizeCase` 与 `seedAskedQuestions` 统一走同一套解析，避免模型把 `patient`/`sex`/
+  `chief` 写成别的键名时把已给资料丢掉、再次追问姓名/年龄/性别。
+- refactor(age): 年龄解析抽到 `lib/engine/parse-age.js`，问诊卡片与自然语言预填共用。
+- test: 新增自然语言预填、JSON 字符串、字段别名、`consult` 的 `text` 入参与命令兜底等回归测试。
+
 ## 0.7.0
 
 - fix(data): **心血虚不再回退四物汤，改为四物合剂 / 四物颗粒**。根因是证型的 `formulaPatterns`

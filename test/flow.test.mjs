@@ -169,6 +169,96 @@ test('JSON 预填病历：已采集字段不重问，工具输出带 final_data'
   assert.match(result.text, /最终数据（输入格式）/)
 })
 
+test('自然语言预填：/zhongchengyao 后原样传入 text，已解析的姓名/年龄/性别/主诉不再问', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const text = '水补照，男，18岁。每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。'
+  const result = await run(host, 'zhongchengyao_consult', { stage: 'intake', text })
+  assert.equal(result.value.status, 'ok', result.value.message)
+  assert.equal(result.value.case.patient.name, '水补照')
+  assert.equal(result.value.case.patient.age, 18)
+  assert.equal(result.value.case.patient.sex, '男')
+  assert.equal(result.value.case.chief, '每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。')
+  for (const id of ['spasm', 'headache', 'hypochondriac']) {
+    assert.ok(result.value.case.symptoms.includes(id), `应识别症状 ${id}`)
+  }
+  assert.equal(host.asked.length, 1)
+  const asked = host.asked[0]
+  for (const id of ['name', 'age', 'sex', 'chief']) {
+    assert.ok(!asked.includes(id), `不应再问已提供的 ${id}`)
+  }
+  assert.ok(asked.includes('duration'), '缺的病程仍要问')
+  assert.equal(result.value.final_data.patient.name, '水补照')
+  assert.match(result.text, /最终数据（输入格式）/)
+})
+
+test('命令兜底：模型没传 case/text 时，直接从 /zhongchengyao 用户消息解析', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const events = [{
+    type: 'user/message',
+    data: {
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: '/zhongchengyao 水补照，男，18岁。每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。' }]
+    }
+  }]
+  const result = await run(host, 'zhongchengyao_consult', { stage: 'intake' }, {
+    agent: { session: { events } }
+  })
+  assert.equal(result.value.status, 'ok', result.value.message)
+  assert.equal(result.value.case.patient.name, '水补照')
+  assert.equal(result.value.case.patient.age, 18)
+  assert.equal(result.value.case.patient.sex, '男')
+  assert.equal(host.asked.length, 1)
+  for (const id of ['name', 'age', 'sex', 'chief']) {
+    assert.ok(!host.asked[0].includes(id), `不应再问已解析的 ${id}`)
+  }
+})
+
+test('预填字段别名（name/gender/chiefComplaint）不再追问姓名/年龄/性别/主诉', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const result = await run(host, 'zhongchengyao_consult', {
+    stage: 'intake',
+    case: {
+      name: '水补照',
+      age: 18,
+      gender: '男',
+      chiefComplaint: '每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。',
+      prefilled: true
+    }
+  })
+  assert.equal(result.value.status, 'ok', result.value.message)
+  assert.equal(result.value.case.patient.name, '水补照')
+  assert.equal(result.value.case.patient.age, 18)
+  assert.equal(result.value.case.patient.sex, '男')
+  assert.equal(result.value.case.chief, '每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。')
+  assert.equal(host.asked.length, 1)
+  for (const id of ['name', 'age', 'sex', 'chief']) {
+    assert.ok(!host.asked[0].includes(id), `不应再问已提供的 ${id}`)
+  }
+})
+
+test('JSON 字符串预填与 final_data 往返', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const json = JSON.stringify({
+    patient: { name: '水补照', age: 18, sex: '男' },
+    chief: '每次要睡着的瞬间，或者抽搐，或者头疼，或者胁肋胀满，然后就醒了。',
+    symptoms: ['spasm', 'headache', 'hypochondriac'],
+    duration: '1–4周',
+    context: ['以上都没有']
+  })
+  const result = await run(host, 'zhongchengyao_consult', { stage: 'intake', case: json })
+  assert.equal(result.value.status, 'ok', result.value.message)
+  assert.equal(result.value.case.patient.name, '水补照')
+  assert.equal(result.value.case.patient.age, 18)
+  assert.equal(result.value.case.patient.sex, '男')
+  assert.equal(result.value.case.duration, '1–4周')
+  assert.equal(host.asked.length, 0, '预填字段齐全时不应再弹问诊卡')
+  assert.equal(result.value.final_data.patient.name, '水补照')
+})
+
 test('顺序约束：未完成八纲，不能进入五脏六腑定位', async () => {
   const host = makeHost({ ...intake })
   apply(host.ctx)
