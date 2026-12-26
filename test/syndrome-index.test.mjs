@@ -9,11 +9,12 @@ import {
   SYNDROME_FORMULAS,
   PHARMACOPOEIA_LABEL_FORMULAS,
   PHARMACOPOEIA_LABEL_NOTES,
+  SYNDROME_LABEL_TO_CATALOG,
   SYNDROME_CLASSIC_FALLBACK
 } from '../lib/data/syndrome-formulas.js'
 import { formulaMatchesSyndrome } from '../lib/engine/match.js'
 
-test('1607 首药典中成药全部进入药典证型索引，且 76 个目录证型都有索引键', () => {
+test('1607 首药典中成药全部进入药典证型索引，且全部目录证型都有索引键', () => {
   const names = new Set(FORMULAS.map((f) => f.name))
   const covered = new Set()
   for (const list of Object.values(PHARMACOPOEIA_LABEL_FORMULAS)) {
@@ -99,4 +100,27 @@ test('目录证型候选必须存在，且没有只有局部给药候选的全�
     assert.ok(usable.length > 0, `${s.name} 的候选全部 blocked/注射剂`)
     assert.ok(usable.some((f) => !local.has(f.route)), `${s.name} 只有局部给药候选`)
   }
+})
+
+test('所有药典证型原词都有目录归属，1607 首中成药全部归入目录证型', () => {
+  const covered = new Set(Object.values(SYNDROME_FORMULAS).flat())
+  for (const f of FORMULAS) assert.ok(covered.has(f.name), `未归入任何目录证型：${f.name}`)
+  for (const label of Object.keys(PHARMACOPOEIA_LABEL_FORMULAS)) {
+    assert.ok((SYNDROME_LABEL_TO_CATALOG[label] ?? []).length > 0, `药典证型原词没有目录归属：${label}`)
+  }
+})
+
+test('新增目录证型（肺热/风湿/少阳等）都有对应中成药', () => {
+  const added = [
+    '肺热', '风湿', '风邪', '寒湿', '风寒', '风热', '肾虚', '实热', '血热',
+    '痰热', '痰火', '心神不宁', '少阳', '表里俱实', '寒热错杂', '风邪犯肺',
+    '寒凝', '营卫不和', '冲任不调'
+  ]
+  for (const name of added) {
+    assert.ok(Object.hasOwn(SYNDROME_FORMULAS, name), `缺少目录证型：${name}`)
+    assert.ok(SYNDROME_FORMULAS[name].length > 0, `${name} 没有对应中成药`)
+  }
+  assert.ok(SYNDROME_FORMULAS['肺热'].includes('川贝雪梨膏'))
+  assert.ok(SYNDROME_FORMULAS['少阳'].includes('小柴胡颗粒'))
+  assert.ok(SYNDROME_FORMULAS['风湿'].includes('独活寄生丸'))
 })

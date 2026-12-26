@@ -485,7 +485,7 @@ for _tag in PATTERN_PROFILE:
     SYNDROME_TERMS_EXTRA.setdefault(_tag, [])
 
 # ── 证型目录补全（2026-12） ─────────────────────────────────────────
-# 药典正文里的写法与 76 个具体证型名并不完全一一对应；上表原先缺了
+# 药典正文里的写法与目录具体证型名并不完全一一对应；上表原先缺了
 # 「心阳虚」「心血虚」「心血瘀阻」等词条，导致这些证型只能靠人工
 # formulaNames 兜底。这里把目录里缺失的证型词条一次性补齐，并同步
 # 补上画像与子证型，保证「药典原文能抽到的证型」都能落库。
@@ -580,6 +580,10 @@ _CATALOG_PROFILE_PATCH = {
                  'support': ['nausea', 'fever', 'loose_stool']},
     '三焦水停': {'key': ['edema', 'difficult_urine', 'heavy_body'],
                  'support': ['abdominal_fullness', 'dizziness', 'nausea']},
+    '痰火': {'key': ['phlegm_much', 'yellow_sputum', 'irritability'],
+             'support': ['cough', 'insomnia', 'constipation']},
+    '风邪犯肺': {'key': ['cough', 'throat_itch', 'cough_dry', 'nasal'],
+                 'support': ['sore_throat', 'chest_oppression', 'aversion_wind']},
 }
 PATTERN_PROFILE.update(_CATALOG_PROFILE_PATCH)
 

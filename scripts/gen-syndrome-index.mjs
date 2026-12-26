@@ -3,7 +3,7 @@
 //
 // 规则：
 //   1) 以药典原文抽到的 specificPatterns（药典证型原词）为准；
-//   2) 药典原词 → 目录 76 证型做同义归并；复合证型拆到子证型
+//   2) 药典原词 → 目录证型做同义归并；复合证型拆到子证型
 //      （肝肾阴虚 → 肝阴虚 + 肾阴虚；气血两虚 → 气虚 + 血虚）；
 //   3) 没有归入目录的证型词保留为独立「药典证型」行，绝不硬塞；
 //   4) 目录证型没有任何对应中成药时，记录经典方剂回退；
@@ -184,7 +184,7 @@ const arrayLines = (obj) =>
 
 const js = `// 生成文件，请勿手改；重新生成：npm run data:syndromes
 // 来源：《中国药典》2020 年版一部 1607 首中成药 + scripts/chp 证型抽取。
-// 目录证型（76）与药典证型词（${meta.pharmacopoeiaLabels}）都保留完整反查。
+// 目录证型（${SYNDROMES.length}）与药典证型词（${meta.pharmacopoeiaLabels}）都保留完整反查。
 // 复合证型已拆入子证型：如 肝肾阴虚 → 肝阴虚 + 肾阴虚；气血两虚 → 气虚 + 血虚。
 export const SYNDROME_INDEX_META = ${JSON.stringify(meta, null, 2)}
 
@@ -233,10 +233,10 @@ md.push('# 药典中成药 → 证型完整索引')
 md.push('')
 md.push(`- 药典中成药：**${FORMULAS.length}** 首（《中国药典》2020 年版一部，成方制剂和单味制剂）`)
 md.push(`- 目录具体证型：**${SYNDROMES.length}** 个`)
-md.push(`- 药典证型词：**${meta.pharmacopoeiaLabels}** 个（原词全量保留，不硬塞进目录证型）`)
+md.push(`- 药典证型词：**${meta.pharmacopoeiaLabels}** 个（原词全量保留；当前全部归入 ${SYNDROMES.length} 个目录证型）`)
 md.push('- 规则：药典原文的证型词 → 目录证型；复合证型拆入子证型（肝肾阴虚 → 肝阴虚 + 肾阴虚）；目录证型无对应中成药时回退经典方。')
 md.push('')
-md.push('## 一、76 个目录证型')
+md.push(`## 一、${SYNDROMES.length} 个目录证型`)
 md.push('')
 for (const s of SYNDROMES) {
   const names = syndromeFormulas[s.name]
