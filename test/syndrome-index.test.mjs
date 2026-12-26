@@ -8,6 +8,7 @@ import { SYNDROMES } from '../lib/data/syndromes.js'
 import {
   SYNDROME_FORMULAS,
   PHARMACOPOEIA_LABEL_FORMULAS,
+  PHARMACOPOEIA_LABEL_NOTES,
   SYNDROME_CLASSIC_FALLBACK
 } from '../lib/data/syndrome-formulas.js'
 import { formulaMatchesSyndrome } from '../lib/engine/match.js'
@@ -46,7 +47,23 @@ test('肝肾阴虚拆入肝阴虚、肾阴虚；肝阴虚不再只剩一味滴�
   )
   assert.equal(formulaMatchesSyndrome(resolveFormula('杞菊地黄丸'), '肝阴虚'), true)
   assert.equal(formulaMatchesSyndrome(resolveFormula('杞菊地黄丸'), '肾阴虚'), true)
-  assert.equal(formulaMatchesSyndrome(resolveFormula('六味地黄丸'), '肝阴虚'), false)
+  // 六味地黄丸虽以肾阴亏损为药典主证，但临床用于肝阴不足（用户核对纳入）
+  assert.equal(formulaMatchesSyndrome(resolveFormula('六味地黄丸'), '肝阴虚'), true)
+})
+
+
+test('肝阴不足原词行合并肝阴虚完整候选，包含药典收载的 8 首常用方', () => {
+  const row = PHARMACOPOEIA_LABEL_FORMULAS['肝阴不足'] ?? []
+  const expected = ['杞菊地黄丸', '明目地黄丸', '知柏地黄丸', '大补阴丸', '六味地黄丸', '归芍地黄丸', '二至丸', '石斛夜光丸']
+  assert.ok(row.length > 1, '肝阴不足仍只按字面命中')
+  for (const name of expected) {
+    assert.ok(row.includes(name), `肝阴不足行缺少 ${name}`)
+    assert.ok(SYNDROME_FORMULAS['肝阴虚'].includes(name), `肝阴虚目录缺少 ${name}`)
+  }
+  // 药典 2020 一部 1607 首未收载的两个品种不能混入；只在说明里注明。
+  for (const name of ['一贯煎颗粒', '慢肝养阴胶囊']) assert.ok(!row.includes(name))
+  assert.match(PHARMACOPOEIA_LABEL_NOTES['肝阴不足'] ?? '', /一贯煎颗粒/)
+  assert.match(PHARMACOPOEIA_LABEL_NOTES['肝阴不足'] ?? '', /慢肝养阴胶囊/)
 })
 
 test('只有胆郁痰扰没有对应中成药，回退温胆汤', () => {

@@ -17,7 +17,7 @@ import {
   SYNDROME_INDEX_META,
   SYNDROME_LABEL_TO_CATALOG
 } from '../lib/data/syndrome-formulas.js'
-import { SYNDROME_COMPONENTS } from './syndrome-label-map.mjs'
+import { SYNDROME_COMPONENTS, DOMAIN_LABELS } from './syndrome-label-map.mjs'
 
 const errors = []
 const warnings = []
@@ -26,6 +26,7 @@ const warn = (m) => warnings.push(m)
 const names = new Set(FORMULAS.map((f) => f.name))
 const byName = new Map(FORMULAS.map((f) => [f.name, f]))
 const localRoutes = new Set(['ophthalmic', 'external', 'rectal/vaginal', 'nasal', 'dental', 'inhalation'])
+const CATALOG = new Set(SYNDROMES.map((s) => s.name))
 
 // 药典中确实只有一个对应品种的证型；不是漏数据，不能为了「数量」硬凑。
 const SINGLE_OK = {
@@ -45,6 +46,30 @@ for (const [label, list] of Object.entries(PHARMACOPOEIA_LABEL_FORMULAS)) {
 }
 for (const f of FORMULAS) {
   if (!labelCovered.has(f.name)) fail(`药典中成药未归入任何药典证型行：${f.name}`)
+}
+
+// 药典证型原词若是某个目录证型的同义词（非目录名、非按科别映射的宽泛词，
+// 且只归一个目录证型），原词行必须合并该目录证型的全部候选。
+// 否则「肝阴不足」又只剩字面命中的四味珍层冰硼滴眼液。
+for (const [label, targets] of Object.entries(SYNDROME_LABEL_TO_CATALOG)) {
+  if (CATALOG.has(label)) continue
+  if (DOMAIN_LABELS[label] !== undefined) continue
+  if (targets.length !== 1) continue
+  if (!Object.prototype.hasOwnProperty.call(PHARMACOPOEIA_LABEL_FORMULAS, label)) continue
+  const row = PHARMACOPOEIA_LABEL_FORMULAS[label]
+  for (const name of SYNDROME_FORMULAS[targets[0]] ?? []) {
+    if (!row.includes(name)) fail(`药典同义词行「${label}」未合并目录证型「${targets[0]}」的 ${name}`)
+  }
+}
+
+// 用户核对过的肝阴不足常用药（药典收载）必须同时出现在原词行与肝阴虚目录行。
+const LIVER_YIN_EXPECTED = [
+  '杞菊地黄丸', '明目地黄丸', '知柏地黄丸', '大补阴丸',
+  '六味地黄丸', '归芍地黄丸', '二至丸', '石斛夜光丸'
+]
+for (const name of LIVER_YIN_EXPECTED) {
+  if (!(PHARMACOPOEIA_LABEL_FORMULAS['肝阴不足'] ?? []).includes(name)) fail(`肝阴不足行缺少 ${name}`)
+  if (!(SYNDROME_FORMULAS['肝阴虚'] ?? []).includes(name)) fail(`肝阴虚目录缺少 ${name}`)
 }
 
 // 目录证型覆盖与空证型回退。
@@ -150,6 +175,7 @@ if (process.argv.includes('--json')) {
   console.log('证型—中成药索引审计')
   console.log(`  药典中成药 ${report.totalFormulas}｜目录证型 ${report.catalogSyndromes}（有中成药 ${withFormula}，经典方回退 ${classicCount}）`)
   console.log(`  药典证型词 ${report.labelBuckets}｜归入目录证型 ${report.labelsMappedToCatalog}`)
+  console.log(`  肝阴不足原词行 ${PHARMACOPOEIA_LABEL_FORMULAS['肝阴不足']?.length ?? 0} 首（已合并肝阴虚完整候选）`)
   console.log(`  药典证型索引覆盖 ${report.formulasInLabelIndex}/${report.totalFormulas}｜目录证型覆盖 ${report.formulasInCatalog}/${report.totalFormulas}｜仅药典证型行覆盖 ${report.noCatalogButInLabelIndex}`)
   if (singles.length > 0) {
     console.log(`  单品种/全部blocked 的证型（${singles.length}）：`)

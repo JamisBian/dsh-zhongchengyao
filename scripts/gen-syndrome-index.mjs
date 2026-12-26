@@ -22,7 +22,8 @@ import {
   DOMAIN_LABELS,
   SYNDROME_COMPONENTS,
   MANUAL_FORMULA_NAMES,
-  COMBINATION_RULES
+  COMBINATION_RULES,
+  LABEL_NOTES
 } from './syndrome-label-map.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -130,6 +131,23 @@ for (const names of labelFormulas.values()) names.sort((a, b) => NAME_INDEX.get(
 const syndromeFormulas = {}
 for (const s of SYNDROMES) syndromeFormulas[s.name] = ORDER(catalogFormulas.get(s.name) ?? [])
 
+// 药典证型原词若是某个目录证型的同义词（不是目录名、不是按科别拆分的宽泛词，
+// 且只归一个目录证型），原词行合并该证型的完整候选。否则「肝阴不足」只按字面
+// 命中四味珍层冰硼滴眼液，看不到杞菊地黄、六味地黄、知柏地黄等肝肾阴虚/阴虚火旺方。
+for (const [label, targets] of labelTargets) {
+  if (CATALOG.has(label)) continue
+  if (DOMAIN_LABELS[label] !== undefined) continue
+  if (targets.length !== 1) continue
+  const target = targets[0]
+  // 只给真实出现在某首药 specificPatterns 里的药典原词补全，避免把
+  // 「气不摄血」这类没有原文出处的同义词凭空造出一行。
+  if (!labelFormulas.has(label)) continue
+  const list = labelFormulas.get(label)
+  for (const name of syndromeFormulas[target] ?? []) {
+    if (!list.includes(name)) list.push(name)
+  }
+}
+
 const labelFormulasObj = {}
 for (const label of [...labelFormulas.keys()].sort((a, b) => a.localeCompare(b, 'zh'))) {
   labelFormulasObj[label] = ORDER(labelFormulas.get(label))
@@ -186,6 +204,10 @@ export const SYNDROME_LABEL_TO_CATALOG = {
 ${arrayLines(labelToCatalogObj)}
 }
 
+export const PHARMACOPOEIA_LABEL_NOTES = {
+${arrayLines(LABEL_NOTES)}
+}
+
 export const SYNDROME_NO_FORMULA = ${JSON.stringify(noFormula)}
 `
 fs.writeFileSync(path.join(ROOT, 'lib/data/syndrome-formulas.js'), js)
@@ -224,13 +246,19 @@ for (const s of SYNDROMES) {
   } else {
     md.push(names.join('、') + '。')
   }
+  for (const [label, note] of Object.entries(LABEL_NOTES)) {
+    if ((labelTargets.get(label) ?? []).includes(s.name)) md.push(`> ${note}`)
+  }
   md.push('')
 }
 md.push('## 二、药典证型词（原词）反查')
 md.push('')
+md.push('> 同义词行（如「肝阴不足」）已合并其对应目录证型（「肝阴虚」）的完整候选；复合证型行不向上合并。')
+md.push('')
 for (const [label, names] of Object.entries(labelFormulasObj)) {
   md.push(`### ${label}（${names.length} 首）`)
   md.push(names.join('、') + '。')
+  if (LABEL_NOTES[label]) md.push(`> ${LABEL_NOTES[label]}`)
   md.push('')
 }
 md.push('## 三、没有对应中成药的目录证型')
