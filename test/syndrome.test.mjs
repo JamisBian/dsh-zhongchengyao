@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { questionsFor, applyAnswers, parseAge, seedAskedQuestions, pendingQuestionsFor } from '../lib/questions.js'
 import { normalizeCase, finalCaseData } from '../lib/engine/case.js'
 import { determineSyndrome, scoreSyndrome } from '../lib/engine/syndrome.js'
-import { rankFormulas, formulaMatchesSyndrome, equivalentFormsByIndication, hasUsableFormulaForSyndrome, formulaDisplayName, formAliases, usableFormulaFamilyCount } from '../lib/engine/match.js'
+import { rankFormulas, formulaMatchesSyndrome, equivalentFormsByIndication, hasUsableFormulaForSyndrome, formulaDisplayName, formAliases, usableFormulaFamilyCount, patientAllowsFormula } from '../lib/engine/match.js'
 import { FORMULAS, resolveFormula } from '../lib/data/index.js'
 import { resolveSyndrome, ORGANS, SYNDROMES } from '../lib/data/syndromes.js'
 import { classicForSyndrome } from '../lib/engine/classic.js'
@@ -322,4 +322,73 @@ test('证型别名与药典方证标签解析', () => {
   assert.equal(resolveSyndrome('肾阴虚')?.name, '肾阴虚')
   assert.equal(resolveFormula('逍遥丸')?.name, '逍遥丸')
   assert.ok(ORGANS.some((o) => o.id === 'sanjiao'))
+})
+
+test('主诉食欲不振：不把中风/乳癖方列成候选，先核对证型', async () => {
+  const host = makeHost({ choose_syndrome: ['肝郁脾虚：胁肋胀满疼痛、食欲差、疲乏无力'] })
+  const raw = {
+    patient: { name: '卜赤范', age: 18, ageBand: '', sex: '男' },
+    chief: '早晨起来不吃饭，但是能喝粥。',
+    duration: '2–3天',
+    vitals: { tempC: 36.6, sbp: 120, dbp: 80, pulse: 75 },
+    symptoms: ['dizziness', 'eye_dry', 'hypochondriac', 'night_sweat', 'numbness', 'stabbing_pain', 'worse_cold', 'worse_fatigue', 'spasm', 'dry_mouth'],
+    tongue: ['tongue_pink', 'coat_white_greasy'],
+    pulse: ['pulse_wiry'],
+    conditions: [],
+    medications: [],
+    notes: '',
+    allergy: '',
+    context: [],
+    domains: ['心脑'],
+    bagang: { yinYang: 'yang', exteriorInterior: 'half', coldHeat: 'cold', deficiencyExcess: 'mixed' },
+    organs: ['liver', 'heart'],
+    syndromes: ['肝阴虚', '痰瘀阻络'],
+    syndrome: '痰瘀阻络',
+    asked: ['tongue_pink', 'coat_white_greasy', 'pulse_wiry', 'worse_cold', 'worse_fatigue', 'spasm', 'dry_mouth', 'phlegm_much', 'chest_pain', 'blurred_vision', 'hot_palms', 'irritability', 'breast_mass', 'depression', 'breast_distention', 'mass_abdomen', 'menstrual_clots', 'belching', 'abdominal_fullness', 'menstrual', 'lower_abdomen'],
+    worsened: [],
+    askedQuestions: ['name', 'age', 'sex', 'chief', 'duration', 'context', 'bagang_yinYang', 'bagang_exteriorInterior', 'bagang_coldHeat', 'bagang_deficiencyExcess', 'zf_organs', 'zf_liver', 'zf_heart', 'zf_composite', 'sign_temp', 'sign_bp', 'sign_pulse', 'tongue', 'pulse', 'special_conditions', 'special_meds', 'special_allergy', 'special_trigger', 'special_notes', 'syndrome_discriminate', 'discriminate_1', 'discriminate_2'],
+    completedStages: ['intake', 'bagang', 'zangfu', 'zangfu2', 'signs', 'special'],
+    diffRounds: 3
+  }
+  const c = normalizeCase(raw)
+  // 男性不用乳癖/痛经专方；证型下没有覆盖主诉的品种时也不排序。
+  assert.equal(patientAllowsFormula(resolveFormula('乳康丸'), c), false)
+  assert.equal(patientAllowsFormula(resolveFormula('逍遥丸'), c), true)
+  const ranking = rankFormulas(c, { shortlist: 8 })
+  assert.ok(!ranking.some((e) => ['中风回春丸', '中风回春片', '乳康丸', '乳康片'].includes(e.formula.name)))
+
+  const result = await run(host, 'zhongchengyao_differentiate', { case: c })
+  assert.equal(result.value.status, 'decided', result.value.message)
+  const question = host.askedQuestions[0][0]
+  assert.equal(question.header, '证型与主诉核对')
+  assert.ok(question.options.some((o) => o.label.startsWith('肝郁脾虚：')))
+  assert.ok(!question.options.some((o) => /中风回春|乳康/.test(o.label)))
+  assert.notEqual(result.value.syndrome.name, '痰瘀阻络')
+  assert.notEqual(result.value.chosen.name, '中风回春丸')
+  assert.notEqual(result.value.chosen.name, '乳康丸')
+})
+
+test('先看药典依据：返回证据并写回已查看，下一轮不再出现该选项', async () => {
+  const answers = { confirm_prescribe: ['先看药典依据'] }
+  const host = makeHost(answers)
+  const c = normalizeCase({
+    chief: '头晕、心悸、月经量少',
+    symptoms: ['dizziness', 'blurred_vision', 'palpitation', 'pale_complexion', 'menstruation_light'],
+    tongue: ['tongue_pale'],
+    pulse: ['pulse_thin'],
+    syndrome: '心血虚',
+    syndromes: ['心血虚'],
+    bagang: { yinYang: 'yin', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'deficiency' }
+  })
+  const r1 = await run(host, 'zhongchengyao_prescribe', { case: c, formula: '四物合剂', online: false })
+  assert.equal(r1.value.status, 'evidence_only', r1.value.message)
+  assert.match(r1.value.markdown, /### 药典原文/)
+  assert.ok(r1.value.case.evidenceShown.includes(resolveFormula('四物合剂').id))
+  assert.match(r1.value.message, /不会再重复/)
+
+  answers.confirm_prescribe = ['确认给出建议']
+  const r2 = await run(host, 'zhongchengyao_prescribe', { case: r1.value.case, formula: '四物合剂', online: false })
+  assert.equal(r2.value.status, 'prescribed', r2.value.message)
+  const second = host.askedQuestions.at(-1)[0]
+  assert.ok(!second.options.some((o) => o.label.includes('先看')), '第二轮不应再出现「先看药典依据」')
 })

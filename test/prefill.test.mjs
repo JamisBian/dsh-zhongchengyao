@@ -77,3 +77,9 @@ test('预填字段别名也参与已问推导', () => {
   const seed = seedAskedQuestions({ name: '水补照', age: 18, gender: '男', chiefComplaint: '头痛' })
   assert.deepEqual(seed, ['name', 'age', 'sex', 'chief'])
 })
+
+test('自然语言预填：食欲不振的口语说法也能映射为 poor_appetite', () => {
+  const parsed = parsePrefillText('/zhongchengyao 卜赤范，男，18岁。早晨起来不吃饭，但是能喝粥。')
+  assert.deepEqual(parsed.patient, { name: '卜赤范', sex: '男', age: 18 })
+  assert.deepEqual(parsed.symptoms, ['poor_appetite'])
+})
