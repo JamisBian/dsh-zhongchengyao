@@ -506,6 +506,144 @@ test('医师强制口令：blocked 品种确认对症后可强制给出建议', 
   assert.equal(declined.value.status, 'declined')
 })
 
+test('医师口令：differentiate 在口令生效后纳入 blocked 候选，无口令时排除', async () => {
+  const c = normalizeCase({
+    chief: '神志混乱、言语不清、抽搐',
+    symptoms: ['delirium', 'spasm', 'dizziness', 'phlegm_much'],
+    syndrome: '肝风内动',
+    syndromes: ['肝风内动'],
+    bagang: { yinYang: 'neutral', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'excess' }
+  })
+
+  const normalHost = makeHost({})
+  apply(normalHost.ctx)
+  const normal = await run(normalHost, 'zhongchengyao_differentiate', { case: c })
+  assert.equal(normal.value.status, 'decided', normal.value.message)
+  assert.equal(normal.value.override_active, false)
+  assert.ok(normal.value.ranking.length > 0)
+  assert.ok(normal.value.ranking.every((entry) => entry.risk !== 'blocked'))
+
+  const overrideHost = makeHost({})
+  apply(overrideHost.ctx)
+  const forced = await run(overrideHost, 'zhongchengyao_differentiate', {
+    case: c,
+    clinician_override: BUILTIN_OVERRIDE_PHRASE
+  })
+  assert.equal(forced.value.status, 'decided', forced.value.message)
+  assert.equal(forced.value.override_active, true)
+  assert.ok(forced.value.ranking.some((entry) => entry.risk === 'blocked'))
+  assert.equal(forced.value.chosen.risk, 'blocked')
+  assert.ok(forced.value.chosen.riskReasons.length > 0)
+  assert.ok(forced.value.candidate_count > normal.value.candidate_count)
+})
+
+test('profile 配置 overridePhrase 后，自定义口令同样能启用 blocked 候选', async () => {
+  const custom = '本机专用口令-测试'
+  const host = makeHost({})
+  apply(host.ctx, { overridePhrase: custom })
+  const c = normalizeCase({
+    chief: '神志混乱、言语不清、抽搐',
+    symptoms: ['delirium', 'spasm', 'dizziness', 'phlegm_much'],
+    syndrome: '肝风内动',
+    syndromes: ['肝风内动'],
+    bagang: { yinYang: 'neutral', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'excess' }
+  })
+  const result = await run(host, 'zhongchengyao_differentiate', {
+    case: c,
+    clinician_override: custom
+  })
+  assert.equal(result.value.status, 'decided', result.value.message)
+  assert.equal(result.value.override_active, true)
+  assert.ok(result.value.ranking.some((entry) => entry.risk === 'blocked'))
+})
+
+test('只说出口令、不传参数：工具从会话消息自动识别医师口令', async () => {
+  const host = makeHost({})
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '神志混乱、言语不清、抽搐',
+    symptoms: ['delirium', 'spasm', 'dizziness', 'phlegm_much'],
+    syndrome: '肝风内动',
+    syndromes: ['肝风内动'],
+    bagang: { yinYang: 'neutral', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'excess' }
+  })
+  const events = [{
+    type: 'user/message',
+    data: {
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: `我是医师，${BUILTIN_OVERRIDE_PHRASE}，请按医师方案开方。` }]
+    }
+  }]
+  const result = await run(host, 'zhongchengyao_differentiate', { case: c }, {
+    agent: { session: { events } }
+  })
+  assert.equal(result.value.override_active, true)
+  assert.ok(result.value.ranking.some((entry) => entry.risk === 'blocked'))
+  assert.equal(result.value.chosen.risk, 'blocked')
+})
+
+test('医师口令：急诊 + blocked 可直接进入医师强制建议，无需传参数', async () => {
+  const host = makeHost({ confirm_prescribe: ['确认给出建议（医师强制）'] })
+  apply(host.ctx)
+  const c = normalizeCase({
+    patient: { name: '某', age: 50, sex: '男' },
+    chief: '高热神昏',
+    symptoms: ['fever', 'delirium'],
+    vitals: { tempC: 40 }
+  })
+  const events = [{
+    type: 'user/message',
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: BUILTIN_OVERRIDE_PHRASE }] }
+  }]
+  const result = await run(host, 'zhongchengyao_prescribe', {
+    case: c,
+    formula: '牛黄清心丸',
+    online: false
+  }, { agent: { session: { events } } })
+  assert.equal(result.value.status, 'prescribed', result.value.message)
+  assert.equal(result.value.basis, 'clinician-override')
+  assert.match(result.value.markdown, /医师强制/)
+  assert.match(result.value.markdown, /急诊/)
+})
+
+test('医师口令：证型不对应时也可由医师强制给出建议', async () => {
+  const host = makeHost({ confirm_prescribe: ['确认给出建议（医师强制）'] })
+  apply(host.ctx)
+  const c = normalizeCase({
+    chief: '恶寒、鼻塞',
+    symptoms: ['aversion_cold', 'nasal_clear'],
+    syndrome: '风寒',
+    syndromes: ['风寒']
+  })
+  const events = [{
+    type: 'user/message',
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: BUILTIN_OVERRIDE_PHRASE }] }
+  }]
+  const result = await run(host, 'zhongchengyao_prescribe', {
+    case: c,
+    formula: '牛黄清心丸',
+    online: false
+  }, { agent: { session: { events } } })
+  assert.equal(result.value.status, 'prescribed', result.value.message)
+  assert.match(result.value.markdown, /医师强制/)
+  assert.match(result.value.markdown, /证型「风寒」不对应/)
+})
+
+test('医师口令的 includeBlocked 选项也让注射剂进入排序', async () => {
+  const { rankFormulas } = await import('../lib/engine/match.js')
+  const c = normalizeCase({
+    chief: '高热、神志不清',
+    symptoms: ['fever', 'delirium', 'spasm', 'phlegm_much'],
+    syndrome: '痰蒙心神',
+    syndromes: ['痰蒙心神']
+  })
+  c.syndrome = '痰蒙心神'
+  const normal = rankFormulas(c, { shortlist: 200 })
+  const forced = rankFormulas(c, { shortlist: 200, includeBlocked: true })
+  assert.ok(!normal.some((entry) => entry.formula.route === 'injection'))
+  assert.ok(forced.some((entry) => entry.formula.name.includes('清开灵注射液')))
+})
+
 test('问诊阶段不重复：已完成的阶段再次调用会跳过', async () => {
   const host = makeHost({ ...intake })
   apply(host.ctx)

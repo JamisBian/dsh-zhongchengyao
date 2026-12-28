@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { questionsFor, applyAnswers, parseAge, seedAskedQuestions, pendingQuestionsFor } from '../lib/questions.js'
 import { normalizeCase, finalCaseData } from '../lib/engine/case.js'
 import { determineSyndrome, scoreSyndrome } from '../lib/engine/syndrome.js'
-import { rankFormulas, formulaMatchesSyndrome, equivalentFormsByIndication, hasUsableFormulaForSyndrome } from '../lib/engine/match.js'
+import { rankFormulas, formulaMatchesSyndrome, equivalentFormsByIndication, hasUsableFormulaForSyndrome, formulaDisplayName, formAliases, usableFormulaFamilyCount } from '../lib/engine/match.js'
 import { FORMULAS, resolveFormula } from '../lib/data/index.js'
 import { resolveSyndrome, ORGANS, SYNDROMES } from '../lib/data/syndromes.js'
 import { classicForSyndrome } from '../lib/engine/classic.js'
@@ -15,6 +15,7 @@ import { apply } from '../lib/index.js'
 function makeHost(answerMap) {
   const registered = new Map()
   const asked = []
+  const askedQuestions = []
   const ctx = {
     skills: { register() { return () => {} } },
     effect: (run) => run() ?? (() => {}),
@@ -23,13 +24,14 @@ function makeHost(answerMap) {
     userQuestions: {
       async ask(request) {
         asked.push(request.questions.map((q) => q.id))
+        askedQuestions.push(request.questions)
         return { answers: request.questions.map((q) => ({ id: q.id, selected: answerMap[q.id] ?? ['以上都没有'] })) }
       }
     },
     get(service) { return this[service] }
   }
   apply(ctx)
-  return { ctx, registered, asked }
+  return { ctx, registered, asked, askedQuestions }
 }
 async function run(host, toolName, args) {
   const d = host.registered.get(toolName)
@@ -246,16 +248,48 @@ test('同一证型可对应多个中成药；功能主治完全相同才列表',
   assert.ok(formulaMatchesSyndrome(resolveFormula('四物合剂'), '心血虚'))
   assert.ok(formulaMatchesSyndrome(resolveFormula('四物颗粒'), '心血虚'))
   const caseData = normalizeCase({ symptoms: ['palpitation', 'insomnia'], syndrome: '心血虚' })
+  // 同方不同剂型合并为一个代表；四物合剂/四物颗粒不再作为两个候选。
   const group = equivalentFormsByIndication(resolveFormula('四物合剂'), caseData).map((f) => f.name)
-  assert.deepEqual(group.sort(), ['四物合剂', '四物颗粒'].sort())
+  assert.deepEqual(group, ['四物合剂'])
+  assert.ok(formAliases(resolveFormula('四物合剂'), caseData).includes('四物颗粒'))
+  // 不同方剂共享完全相同的功能主治时，仍保留多个代表交给患者选择。
+  const lipid = equivalentFormsByIndication(resolveFormula('血脂宁丸'), normalizeCase({})).map((f) => f.name)
+  assert.deepEqual(lipid.sort(), ['血脂宁丸', '血脂灵片'].sort())
   // 五苓胶囊/五苓散功能相同，但药典主治文字不同，不按“完全相同”处理。
   const wuling = equivalentFormsByIndication(resolveFormula('五苓胶囊'), normalizeCase({})).map((f) => f.name)
   assert.equal(wuling.length, 1)
+  // 护肝丸/片/胶囊/颗粒按一种药统计，展示时只留一个主名并附其他剂型。
+  const hugan = resolveFormula('护肝片')
+  assert.deepEqual(formAliases(hugan, normalizeCase({})).sort(), ['护肝丸', '护肝胶囊', '护肝颗粒'].sort())
+  assert.equal(formulaDisplayName(hugan, normalizeCase({})), '护肝片（或护肝丸、护肝胶囊、护肝颗粒）')
+  // 证型候选数按同方不同剂型合并统计（肝气郁结原索引 87 个名称，合并后 55 种）。
+  assert.equal(usableFormulaFamilyCount(normalizeCase({}), '肝气郁结'), 55)
 })
 
-test('功能主治完全相同的候选，工具会列表让患者选择', async () => {
+test('前 8 名候选完整展示在鉴别问题里，同方剂型合并为一项', async () => {
+  const host = makeHost({})
+  const c = normalizeCase({
+    chief: '胁胀、烦躁',
+    symptoms: ['hypochondriac', 'irritability', 'depression'],
+    syndrome: '肝气郁结',
+    syndromes: ['肝气郁结'],
+    bagang: { yinYang: 'neutral', exteriorInterior: 'interior', coldHeat: 'neutral', deficiencyExcess: 'excess' }
+  })
+  const result = await run(host, 'zhongchengyao_differentiate', { case: c })
+  assert.ok(host.askedQuestions.length >= 1, '应弹鉴别问题')
+  const question = host.askedQuestions[0][0].question
+  assert.match(question, /同一首方不同剂型合并计 1 种，共 55 种/)
+  assert.match(question, /当前排序前 8：/)
+  for (const entry of result.value.ranking.slice(0, 8)) {
+    assert.ok(question.includes(entry.displayName), `问题里缺少候选：${entry.displayName}`)
+  }
+  const keys = result.value.ranking.slice(0, 8).map((entry) => resolveFormula(entry.name)?.formKey)
+  assert.equal(new Set(keys).size, keys.length, '前 8 名不应出现同方不同剂型的重复项')
+  assert.ok(result.value.ranking.some((entry) => entry.displayName.includes('（或')))
+})
+
+test('同方不同剂型不再让患者选剂型，直接按一个品种进入证据与建议', async () => {
   const host = makeHost({
-    choose_equivalent: ['四物颗粒'],
     confirm_prescribe: ['确认给出建议']
   })
   apply(host.ctx)
@@ -270,17 +304,16 @@ test('功能主治完全相同的候选，工具会列表让患者选择', async
   })
   const result = await run(host, 'zhongchengyao_differentiate', { case: c })
   assert.equal(result.value.status, 'decided', result.value.message)
-  assert.equal(result.value.chosen.name, '四物颗粒')
-  const names = result.value.equivalent_forms.map((f) => f.name)
-  assert.ok(names.includes('四物合剂'))
-  assert.ok(names.includes('四物颗粒'))
-  assert.ok(host.asked[0].includes('choose_equivalent'))
+  assert.equal(result.value.chosen.name, '四物合剂')
+  assert.ok(result.value.chosen.displayName.includes('四物颗粒'))
+  assert.ok(!host.asked.flat().includes('choose_equivalent'), '不应再让患者选同方剂型')
+  assert.equal(result.value.equivalent_forms, undefined)
 
   const evidence = await run(host, 'zhongchengyao_evidence', { case: result.value.case, formula: result.value.chosen.name, online: false })
   assert.equal(evidence.value.verdict, 'supported')
   const prescribe = await run(host, 'zhongchengyao_prescribe', { case: result.value.case, formula: result.value.chosen.name, online: false })
   assert.equal(prescribe.value.status, 'prescribed', prescribe.value.message)
-  assert.equal(prescribe.value.formula.name, '四物颗粒')
+  assert.equal(prescribe.value.formula.name, '四物合剂')
 })
 
 test('证型别名与药典方证标签解析', () => {

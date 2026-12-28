@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.3
+
+- feat(differentiate): **完整展示前 8 名候选**。鉴别问题正文列出该证型可用中成药按同方剂型合并后的总数、当前排序前 8 名及匹配度；工具渲染也会在需要/已确定/代为提问时展示前 8 名。
+- feat(differentiate): **同一首方不同剂型按同一种药统计**。用 `formFamilyKey` 合并（含十滴水/生脉饮/板蓝根茶等少量药典异名），排序和前 8 名只保留一个代表；展示名附「或其它剂型」提示，如「护肝片（或护肝丸、护肝胶囊、护肝颗粒）」。
+- fix(differentiate): 不再让患者在同方不同剂型之间选择；`equivalent_forms` 只在**不同方剂**功能主治完全相同时触发，并按同方剂型合并去重。
+- feat(tool): `ranking` 每项增加 `displayName` / `aliases`，返回 `candidate_count`（同方剂型合并后的可用种数）；提示词同步要求回复展示完整前 8 名。
+- feat(override): **医师口令生效后 blocked/注射剂也可用**：`zhongchengyao_differentiate` 新增 `clinician_override`，带口令时 `blocked`/注射剂进入候选排序并标【高风险】（按给药途径分开统计）；`zhongchengyao_prescribe` 仍须传同一口令并完成患者确认。无口令时仍自动拦截。
+- docs: README 补充 profile `cordis.patch.yml` 的 `overridePhrase` 配置方法（追加专用口令，内置口令仍有效）。
+- fix(override): **修正常见「说出医师口令但没生效」**：工具现在自动扫描当前会话用户消息中的口令，不再依赖模型知道/复述口令；`clinician_override` 也支持传入包含口令的用户原话。医师口令生效后可绕过证型不对应、急诊红旗与 blocked 门槛（仍需患者确认，建议单标注风险）；新增会话自动识别、急诊强制与证型不对应强制测试。
+
 ## 0.9.2
 
 - feat(data): **目录证型 76 → 95**，把此前「归入目录证型」为空的原词都建成正式目录：
